@@ -14,14 +14,14 @@ dsh-workspaces 的目标形态：**工作区（workspaces.yaml）声明根与权
 
 ```
 index.js             Host 装配：ws_status 工具 + 只读路由 + agent/created 绑定当前会话
-probe/index.js       P0 探针插件：ws_probe 工具（status / inspect / grant / revoke）
+probe/index.js       P0 探针模块：ws_probe 工具（status / inspect / grant / revoke），由 index.js 在闸门开启时装配
 lib/manifest.js      注册表解析与校验（~/.dsh/workspaces/workspaces.yaml）
 lib/grants.js        GrantLedger：会话级授权台账（记录 + diff），不写盘
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
 lib/routes.js        只读 HTTP 路由：/api/dsh-workspaces/{status,registry,path}
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
-cordis.patch.yml     bundle patch：把主入口与探针两个入口插进宿主组合
-tests/               node:test 单测（28 项，零外部依赖）
+cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）
+tests/               node:test 单测（29 项，零外部依赖）
 docs/                DESIGN（接缝与决策）· P0-PROBE-RUNBOOK（实测步骤）· P0-RESULTS（待填）
 ```
 
@@ -118,7 +118,7 @@ workspaces:
 ## 测试
 
 ```bash
-npm test          # node --test "tests/*.test.js"，28 项，零依赖
+npm test          # node --test "tests/*.test.js"，29 项，零依赖
 ```
 
 覆盖：注册表校验与路径展开、授权台账 diff、探针四动作与渲染、插件注册面（`name/inject/apply`）。

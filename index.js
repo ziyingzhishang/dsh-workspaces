@@ -8,11 +8,14 @@
 //   2) 只读路由 /api/dsh-workspaces/{status,registry,path}（供抽屉读取）；
 //   3) 无写盘、无授予：可写根授予（registerWritableRoot）属 P1，待 P0 探针结论后接入。
 //
-// 单独卸载探针：探针是 build 内的 ./probe 子模块，仅在闸门（DSH_WORKSPACES_PROBE=1
-// 或 ~/.dsh/workspaces/probe.on）存在时注册工具，属零副作用。
+// 探针随主插件装配（单入口）：闸门（DSH_WORKSPACES_PROBE=1 或 ~/.dsh/workspaces/probe.on）
+// 关闭时零副作用（不注册工具、不监听事件）。曾尝试在 cordis.patch.yml 里用
+// `@local/dsh-workspaces/probe` 作为第二个 plugin 名，但那依赖「bundle patch 的 name 支持
+// 包子路径解析」这一未经验证的假设；一旦解析失败会让整张组合表装配报错，风险不对称，故合并为单入口。
 import { loadRegistry, registryPath } from "./lib/manifest.js";
 import { listGrants, diffGrants } from "./lib/grants.js";
 import { registerRoutes } from "./lib/routes.js";
+import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
 export const name = "dsh-workspaces";
 export const inject = ["tools", "connection"];
@@ -97,8 +100,11 @@ export function apply(ctx) {
 
   const disposeRoutes = registerRoutes(ctx, getBound);
 
+  // P0 探针：闸门开才装配（零副作用保持）；与主插件共享同一个 ctx，便于读 sandboxPolicy。
+  const disposeProbe = probeEnabled() ? applyProbe(ctx) : undefined;
+
   return () => {
-    for (const dispose of [disposeTool, disposeRoutes, disposeEvents]) {
+    for (const dispose of [disposeProbe, disposeTool, disposeRoutes, disposeEvents]) {
       try {
         dispose?.();
       } catch {

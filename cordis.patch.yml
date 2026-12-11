@@ -1,8 +1,6 @@
 # DSH bundle patch：把本插件插进宿主组合。
-# 两行共用同一个包：主入口（index.js）与探针子入口（./probe）。
-# 探针自身有闸门（DSH_WORKSPACES_PROBE=1 或 ~/.dsh/workspaces/probe.on），未开启时零副作用。
+# 单入口：探针（./probe）由主插件在闸门开启时自行装配，见 index.js 顶部注释。
+# 探针闸门：DSH_WORKSPACES_PROBE=1 或 ~/.dsh/workspaces/probe.on；未开启时零副作用。
 - insert:
     - id: dsh-workspaces
       name: '@local/dsh-workspaces'
-    - id: dsh-workspaces-probe
-      name: '@local/dsh-workspaces/probe'

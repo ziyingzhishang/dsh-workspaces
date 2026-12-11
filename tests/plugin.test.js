@@ -40,7 +40,9 @@ function fakeCtx({ services = {}, declared = new Set() } = {}) {
   return ctx;
 }
 
-test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/created 监听", () => {
+test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/created 监听（闸门关）", () => {
+  const previous = process.env.DSH_WORKSPACES_PROBE;
+  delete process.env.DSH_WORKSPACES_PROBE;
   const ctx = fakeCtx();
   const dispose = applyMain(ctx);
   assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_status"]);
@@ -52,7 +54,20 @@ test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/crea
   assert.ok(ctx.registered.routes.every((r) => r.requestBody === "buffered"), "路由必须声明 requestBody");
   assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"]]);
   assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created"]);
+  assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
   assert.equal(typeof dispose, "function");
+  if (previous !== undefined) process.env.DSH_WORKSPACES_PROBE = previous;
+});
+
+test("主插件 apply：闸门开时同一入口内装配 ws_probe（单入口方案）", () => {
+  const previous = process.env.DSH_WORKSPACES_PROBE;
+  process.env.DSH_WORKSPACES_PROBE = "1";
+  const ctx = fakeCtx();
+  const dispose = applyMain(ctx);
+  assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_status", "ws_probe"]);
+  assert.equal(typeof dispose, "function");
+  if (previous === undefined) delete process.env.DSH_WORKSPACES_PROBE;
+  else process.env.DSH_WORKSPACES_PROBE = previous;
 });
 
 test("主插件 ws_status：注册表缺失时仍返回结构化结果，不抛错", async () => {
