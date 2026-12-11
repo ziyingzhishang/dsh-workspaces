@@ -196,8 +196,8 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   }
   // v0.6.2：标题不再带 work:id，路径移到行 title（行内只留名称），移除统一成图标按钮（title 承载文案）。
   const markers = [
-    "生态设计项目", "授权不继承", "主根", "不可撤销", "目录不存在", "lost", "重新批准",
-    "新增", "收起输入", "路径无效", "已授予可写", "全部重新批准",
+    "生态设计项目", "不可撤销", "目录不存在", "lost", "重新批准",
+    "收起输入", "路径无效", "已授予可写", "全部重新批准",
   ];
   const popJson = JSON.stringify(tree);
   const missing = markers.filter((m) => !renderedText.includes(m));
@@ -237,7 +237,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const manualCls = collectClasses(manualTree);
   const manualText = flattenText(manualTree).join("");
   const manualOk =
-    manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R") && manualText.includes("新增");
+    manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R");
   // 手动根额外给「移除」图标（统一 iconbtn + title 文案）；主根/声明根不给。
   const manualJson = JSON.stringify(manualTree);
   const manualRemoveOk = manualCls.some((c) => c.includes("dsw-iconbtn")) && manualJson.includes("移除该根");
@@ -323,7 +323,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const offText = flattenText(offTree).join(" | ");
   const offJson = JSON.stringify(offTree);
   const offOk =
-    offText.includes("同区 3 个 live 会话") &&
+    offJson.includes("同区 3 个 live 会话") &&
     offText.includes("子代理继承") &&
     offJson.includes('"aria-checked":"false"') &&
     offJson.includes("dsw-switch");
@@ -331,10 +331,10 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const onTree = PopView({ ...baseProps, active: { ...fixture, scope: { sessions: 1, subagentInherit: true, settingsErrors: [] } }, inheritBusy: false });
   const onText = flattenText(onTree).join(" | ");
   const onJson = JSON.stringify(onTree);
-  const onOk = onText.includes("同区 1 个 live 会话") && onJson.includes('"aria-checked":"true"');
+  const onOk = onJson.includes("同区 1 个 live 会话") && onJson.includes('"aria-checked":"true"');
 
   const busyText = flattenText(PopView({ ...baseProps, inheritBusy: true })).join(" | ");
-  const busyOk = busyText.includes("设置中…");
+  const busyOk = busyText.includes("设置保存中…");
 
   const errTree = PopView({ ...baseProps, active: { ...fixture, scope: { sessions: 2, subagentInherit: true, settingsErrors: ["settings 顶层应是对象"] } } });
   const errText = flattenText(errTree).join(" | ");
@@ -378,7 +378,9 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
     ],
   };
   const scoped = chipState(scopedActive);
-  const scopedOk = scoped.cls === "scoped" && scoped.name === "sandbox-demo" && scoped.text === "2 根 · 会话边界";
+  const css = SRC;
+  const scopedCssOk = /\.dsw-chip--scoped[^{]*\{[^}]*dashed/.test(css) === false && css.includes(".dsw-chip--on,.dsw-chip--scoped");
+  const scopedOk = scoped.cls === "scoped" && scoped.name === "sandbox-demo" && scoped.text === "2 根 · 会话边界" && scopedCssOk;
   const stillIdle = chipState({ workspaceId: null, expected: [], readonly: [], missing: [] });
   const idleOk = stillIdle.cls === "idle" && stillIdle.text === "未打开";
 
@@ -399,22 +401,20 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   // 行必须真的画出来（缺陷①：只计数不出行）；审批根给「收回」，会话边界根给「会话边界」标注。
   const popTitles = collectAttrs(pop, "title");
   const popOk =
-    popText.includes("按会话实时边界显示") &&
-    popText.includes("审批") &&
-    popText.includes("会话边界") &&
-    popTitles.includes("收回本会话对该目录的授权") &&
+    popText.includes("会话边界 · 未登记工作区") &&
+    popTitles.some((t) => t.includes("收回本会话")) &&
     popTitles.includes("/tmp/approved");
 
-  // 审批行：不给 W/R（不写覆盖层），只给「收回」。
+  // v0.6.3：审批根与会话边界根给同一组 W|R（R=收回本会话授权），不再只显一个 ⊖ 图标。
   const approvedTree = RootRowView({ row: approvedRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop, onRemove: noop, onRevokeGrant: noop });
   const approvedCls = collectClasses(approvedTree);
   const approvedText = flattenText(approvedTree).join("");
   const approvedJson = JSON.stringify(approvedTree);
   const approvedOk =
-    !approvedCls.some((c) => c.includes("dsw-seg")) &&
-    approvedText.includes("审批") &&
-    approvedJson.includes("收回本会话对该目录的授权") &&
-    approvedCls.some((c) => c.includes("dsw-iconbtn"));
+    approvedCls.some((c) => c.includes("dsw-seg")) &&
+    approvedText.includes("W") && approvedText.includes("R") &&
+    approvedJson.includes("收回本会话对该目录的写授权") &&
+    !approvedCls.some((c) => c.includes("dsw-iconbtn"));
 
   // 回归：已登记工作区的渲染不受影响（作用域字段缺失时按旧口径）。
   const registered = chipState({
@@ -424,8 +424,8 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const regOk = registered.cls === "on" && registered.text === "2 根 · 已批准";
 
   scopedOk && idleOk && mapOk && popOk && approvedOk && regOk
-    ? ok(`[7] 未登记会话=「${scoped.name}/${scoped.text}」 · 审批根出行+收回图标 · 会话边界根只标注 · 登记工作区口径不变`)
-    : fail(`[7] scoped=${scopedOk}(${scoped.cls}/${scoped.text}) idle=${idleOk} map=${mapOk} pop=${popOk} approved=${approvedOk} reg=${regOk} text=${JSON.stringify(popText)}`);
+    ? ok(`[7] 未登记会话=「${scoped.name}/${scoped.text}」 · 胶囊主色统一 · 审批根与会话边界根同给 W|R · 登记工作区口径不变`)
+    : fail(`[7] scoped=${scopedOk}(${scoped.cls}/${scoped.text}/css=${scopedCssOk}) idle=${idleOk} map=${mapOk} pop=${popOk} approved=${approvedOk} reg=${regOk} text=${JSON.stringify(popText)}`);
 }
 
 /* ---------- 收尾 ---------- */

@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.6.2：未登记会话可临时添加目录；根行收紧（路径入 tooltip、撤销统一图标、子代理继承改 toggle）。",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.6.3：一次视觉/动作统一——所有有边界的胶囊同主色，抽屉瘦身，每类根行同一组 W|R。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",

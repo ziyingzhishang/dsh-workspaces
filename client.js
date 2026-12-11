@@ -25,12 +25,11 @@ window.__ModuleLoader__.load({
 .dsw-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
 .dsw-chip--open{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-chip--idle{border-style:dashed}
-.dsw-chip--on{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
-.dsw-chip--scoped{border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4));border-style:dashed;background:transparent}
-.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
+/* v0.6.3：一个视觉语言——只要有写边界就是主色（业务蓝），不再按「是否已登记」区分颜色/虚线。 */
+.dsw-chip--on,.dsw-chip--scoped{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
 .dsw-chip--warn{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.1))}
 .dsw-chip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#adb2b8)}
-.dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
+.dsw-chip--on .dsw-chip-dot,.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
 .dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b);box-shadow:0 0 0 2.5px var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.16))}
 .dsw-chip-name{flex:1 1 auto;min-width:0;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsw-chip-n{flex:none;min-width:78px;text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b)}
@@ -241,21 +240,14 @@ window.__ModuleLoader__.load({
       const { row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
-      // v0.6.2：W/R 只对「能持久化的根」开放。registry=声明根、manual=本会话添加（写覆盖层）；
-      // approval/temporary 是沙箱边界级授权，模式不可持久化，给了按钮只会报错，故不渲染。
-      const canToggle = r.main !== true && (r.source === "registry" || r.source === "manual");
-      // 撤销类动作统一成一个图标按钮（v0.6.2）：
-      // manual = 从写覆盖层里删掉这条根；approval/temporary = 收回本会话的沙箱授权。
-      // 对用户是同一个动作「把这条根从清单撤掉」，差异只是持久化位置，不该给两套图标。
-      const canDrop = r.revocable === true || r.source === "manual";
-      const dropTitle =
-        r.source === "manual"
-          ? "移除该根（持久化，不删磁盘目录）"
-          : r.source === "approval"
-            ? "收回本会话对该目录的授权"
-            : r.source === "temporary"
-              ? "收回本会话的临时授权"
-              : "撤销该根";
+      // v0.6.3：除「主根」（会话 cwd 决定）外，每行都给 W|R，避免不同会话/不同来源的操作集不一致：
+      //   registry/manual —— W/R 切 mode（写覆盖层，持久化，行保留）；
+      //   approval/temporary —— W=已是可写（幂等），R=收回本会话授权（行随之消失）。
+      const canToggle = r.main !== true && r.source !== "session";
+      // v0.6.3：审批/临时根的「收回」并入 R（见上），这里只保留「持久化新增根」的移除入口，
+      // 避免同一行出现两个语义相近的删除类图标。
+      const canDrop = r.source === "manual";
+      const dropTitle = "移除该根（从覆盖层删除，不删磁盘目录）";
 
       const seg = canToggle
         ? h(
@@ -269,7 +261,7 @@ window.__ModuleLoader__.load({
                 disabled: rowBusy,
                 "aria-pressed": r.mode === "rw" ? "true" : "false",
                 title: "可写：授予本会话写权限（写覆盖层，持久化）",
-                onClick: () => onSetMode?.(r.path, "rw"),
+                onClick: () => onSetMode?.(r.path, "rw", r.source),
               },
               "W",
             ),
@@ -280,8 +272,8 @@ window.__ModuleLoader__.load({
                 className: r.mode === "ro" ? "dsw-on" : "",
                 disabled: rowBusy,
                 "aria-pressed": r.mode === "ro" ? "true" : "false",
-                title: "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
-                onClick: () => onSetMode?.(r.path, "ro"),
+                title: r.source === "approval" || r.source === "temporary" ? "只读：收回本会话对该目录的写授权" : "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
+                onClick: () => onSetMode?.(r.path, "ro", r.source),
               },
               "R",
             ),
@@ -297,7 +289,7 @@ window.__ModuleLoader__.load({
               disabled: rowBusy,
               title: dropTitle,
               "aria-label": dropTitle,
-              onClick: () => (r.source === "manual" ? onRemove?.(r.path) : onRevokeGrant?.(r.path)),
+              onClick: () => onRemove?.(r.path),
             },
             "⊖",
           )
@@ -327,11 +319,7 @@ window.__ModuleLoader__.load({
             "div",
             { className: "dsw-rn" },
             h("span", { className: "dsw-rname" }, r.name),
-            r.main ? h("span", { className: "dsw-tag dsw-tag--root" }, "主根") : null,
-            r.source === "manual" ? h("span", { className: "dsw-tag dsw-tag--w" }, "新增") : null,
-            r.source === "approval" ? h("span", { className: "dsw-tag dsw-tag--w" }, "审批") : null,
-            r.source === "temporary" ? h("span", { className: "dsw-tag dsw-tag--w" }, "临时") : null,
-            r.source === "session" ? h("span", { className: "dsw-tag" }, "会话边界") : null,
+            r.source === "temporary" ? h("span", { className: "dsw-tag dsw-tag--w", title: "仅本会话有效，重开会话失效" }, "临时") : null,
             r.mode === "ro" ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读") : null,
             !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
             r.lost ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost") : null,
@@ -354,13 +342,10 @@ window.__ModuleLoader__.load({
       const rwCount = (active?.expected ?? []).length + (active?.extra ?? []).length;
       const scope = workspaceId !== null && active?.scope ? active.scope : null;
 
+      // v0.6.3 视觉瘦身：正常态不写说明文字（行本身就是说明），只在「需要用户处理」时给一行提示。
       let desc = null;
-      if (workspaceId === null) {
-        desc = unregistered
-          ? "cwd 未登记为工作区：按会话实时边界显示。此处的「添加目录」只是本会话的临时授权，重开会话即失效。"
-          : "当前会话的 cwd 不在任何已登记工作区内。";
-      } else if (missingCount > 0) desc = `会话已恢复，授权不继承：已重建 ${Math.max(0, rwCount - missingCount)} 个根，还有 ${missingCount} 个 lost 需重新批准。`;
-      else desc = "写边界生效中。W 授予本会话可写，R 撤销为只读（磁盘权限不变）。";
+      if (missingCount > 0) desc = `${missingCount} 个根待重新批准`;
+      else if (workspaceId === null) desc = unregistered ? "会话边界 · 未登记工作区" : "cwd 不在任何工作区内";
 
       // 底栏只留「添加」与「完成」：逐根移除即可，不做一键全撤。
       // v0.6.2：未登记会话同样给「添加目录」，走 /add-temp 只授本会话（不写覆盖层）。
@@ -391,7 +376,6 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "dsw-pop-title", title: workspaceId !== null ? `工作区 id：${workspaceId}` : "会话实时边界" },
-            h("span", { className: "dsw-pop-mark" }, "◈"),
             h("span", null, active?.workspaceName ?? "未匹配工作区"),
           ),
           h("div", { className: "dsw-pop-desc" }, desc),
@@ -445,9 +429,11 @@ window.__ModuleLoader__.load({
               { className: "dsw-pop-sec" },
               h(
                 "div",
-                { className: "dsw-sec-lab" },
+                {
+                  className: "dsw-sec-lab",
+                  title: `新建子代理会话是否自动继承本工作区授权（已授的不会回收）· 同区 ${scope.sessions} 个 live 会话`,
+                },
                 "子代理继承",
-                h("div", { className: "dsw-sec-desc" }, `新建子代理会话是否自动继承本工作区授权 · 同区 ${scope.sessions} 个 live 会话`),
               ),
               scope.settingsErrors?.length
                 ? h("span", { className: "dsw-tag dsw-tag--lost", title: scope.settingsErrors.join("；") }, "设置文件异常")
@@ -467,16 +453,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dsw-pop-ft" },
-          h(
-            "div",
-            { className: "dsw-pop-hint" },
-            missingCount > 0
-              ? "lost 根不会静默变可用，需重新批准"
-              : workspaceId === null
-                ? "临时授权仅本会话有效 · 收回后需重新添加"
-                : "主根由会话边界决定 · W/R 切换会持久化，行不会消失",
-            inheritBusy === true ? " · 设置中…" : null,
-          ),
+          inheritBusy === true ? h("div", { className: "dsw-pop-hint" }, "设置保存中…") : null,
           h("div", { className: "dsw-pop-acts" }, buttons),
         ),
       );
@@ -571,7 +548,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.6.2";
+    const CLIENT_VERSION = "0.6.3";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
@@ -654,7 +631,19 @@ window.__ModuleLoader__.load({
     }
 
     /** 切根的读写模式（v0.3：写覆盖层，持久化）。 */
-    async function setMode(path, mode) {
+    /**
+     * W/R 的统一入口（v0.6.3）。同一条根行的两种来源，动作映射不同：
+     *   registry/manual —— 切 mode（写覆盖层，持久化，行保留）；
+     *   approval/temporary —— R 是「收回本会话的沙箱授权」（行随之消失），W 已是可写（幂等）。
+     * 这样无论会话是否已登记工作区、根来自声明还是审批，每行都只有同一组 W|R 两个动作。
+     */
+    async function setMode(path, mode, source) {
+      const sessionScoped = source === "approval" || source === "temporary";
+      if (sessionScoped && mode !== "ro") {
+        flashNote(`已可写：${baseName(path)}`);
+        return;
+      }
+      if (sessionScoped) return revokeGrant(path);
       patch({ busy: true, busyPath: path, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/setmode", { path, mode: mode === "ro" ? "ro" : "rw" });
@@ -919,7 +908,7 @@ window.__ModuleLoader__.load({
           style: positionPop(state.anchor, vp),
           onGrant: () => grant(null),
           onReapprove: (path) => grant(path),
-          onSetMode: (path, mode) => setMode(path, mode),
+          onSetMode: (path, mode, source) => setMode(path, mode, source),
           onRemove: (path) => removeRoot(path),
           onRevokeGrant: (path) => revokeGrant(path),
           onToggleInherit: () => toggleInherit(),

@@ -97,7 +97,7 @@ test("主插件 ws_status 别名：注册表缺失时仍返回结构化结果，
   assert.ok(Array.isArray(value.grants));
   assert.ok(value.active !== undefined, "必须带 active 块（抽屉数据源）");
   const blocks = tool.output.render({}, value);
-  assert.match(blocks[0].text, /dsh-workspaces v0\.6\.2/);
+  assert.match(blocks[0].text, /dsh-workspaces v0\.6\.3/);
 });
 
 test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予 rw 根", async () => {

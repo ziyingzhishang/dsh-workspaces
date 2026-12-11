@@ -52,7 +52,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.2`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.3`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
