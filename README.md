@@ -2,7 +2,7 @@
 
 把「一个会话 = 一个工作目录」升级为 **一个会话 = 一个多根工作区**：在不改 DSH 源码的前提下，用插件把工作区里声明的多个根目录，按需注册为**当前会话**的可写根。
 
-> 当前版本 **v0.3.0 = 根升为一等实体**：会话内可新增根（持久化到覆盖层）、`W`/`R` 只切模式不删行、新增根与注册表声明根同等参与匹配与自动授予；标题栏胶囊 + popover（client 半区）。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
+> 当前版本 **v0.4.0 = 工作区级扇出**：一次授予/撤销自动覆盖**同工作区全部 live 会话**（含子代理）；子代理是否自动继承新授权由 `settings.yaml` 控制（全局默认 + 工作区覆盖，popover 内可一键切换）。v0.3 的根实体模型（新增根 / `W`-`R` 只切模式不删行）保持不变。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
 
 ## 为什么
 
@@ -19,12 +19,14 @@ probe/index.js       P0 探针模块：ws_probe 工具（status / inspect / gran
 lib/manifest.js      注册表解析与校验（~/.dsh/workspaces/workspaces.yaml）
 lib/roots.js         覆盖层（~/.dsh/workspaces/manual-roots.yaml）：新增根 + mode 覆写，原子读写与合并
 lib/grants.js        GrantLedger：会话级授权台账（记录 + diff），不写盘
-lib/active.js        「当前活跃工作区」解析 + active 块（最长前缀匹配 / expected / missing / lost）
+lib/active.js        「当前活跃工作区」解析 + active 块（v0.4 精确主根匹配 / expected / missing / lost）
+lib/scope.js         v0.4 扇出：live 会话视图、同区会话判定、子代理继承闸门、按根聚合结果
+lib/settings.js      工作区设置（~/.dsh/workspaces/settings.yaml）：子代理继承开关 + 工作区覆盖，原子写
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
-lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove}（契约见 docs/P1-CONTRACT.md）
+lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove,inherit}（9 条，契约见 docs/P1-CONTRACT.md）
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
 cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）
-tests/               node:test 单测（51 项，零外部依赖）
+tests/               node:test 单测（63 项，零外部依赖）
 docs/                DESIGN（接缝与决策）· P0-RESULTS（实测结论）· P1-CONTRACT（host↔client 契约）
 ```
 
@@ -84,6 +86,23 @@ ws_probe(action="revoke", path="/abs/path")   # 撤销
 
 popover 里「添加目录」= 校验目录存在 → 对当前会话授予可写 → 写入覆盖层（幂等，重复添加不重复写）。等价 HTTP：`POST /api/dsh-workspaces/add {path}`；切模式 `POST /setmode {path, mode}`；移除 `POST /remove {path}`。模型侧暂无新增动作（保持 3 动作，避免工具面膨胀）。
 
+### 工作区级扇出（v0.4）
+
+一个工作区 = 一个沙箱边界组。授予/撤销不再只作用于「发起操作的那个会话」，而是覆盖**同工作区所有 live 会话**：
+
+- **成员判定**：会话 `header.cwd` **精确等于**该工作区的主根（`roots[0]`）才算成员。子目录、次级根都不算 —— 前缀包含在复盘中会被证明会把「cwd 在根下子目录」的外部会话误吸进来（见 [docs/授权模型检讨_20261211.md](docs/授权模型检讨_20261211.md)）。
+- **扇出**：`/grant` `/revoke` `/setmode` `/add` `/remove` 以及 `ws_workspace` 工具对同区所有 live 会话逐个执行，返回 `scope.sessions` 与按根聚合的 `granted[{path,sessions}]`；部分失败不中断（`failed[{path,sessions,error}]`）。
+- **自动授予**：`agent/created` 时，root 会话照旧自动补授；**子代理会话**取决于继承开关（见下）。
+- **子代理继承**：`~/.dsh/workspaces/settings.yaml` 的 `subagentInherit`（全局，默认 `true`）可被按工作区覆盖；popover 里「子代理继承：开/关」即写该文件。关掉只影响**新出现的**子代理会话，已授不回收。
+
+```yaml
+version: 1
+subagentInherit: true          # 新增子代理会话是否自动继承本工作区授权
+workspaces:
+  - id: proj-a
+    subagentInherit: false     # 本工作区覆盖
+```
+
 ### 注册表格式
 
 `~/.dsh/workspaces/workspaces.yaml`（缺失时按空表处理）：
@@ -126,12 +145,14 @@ workspaces:
 | 声明根 | `registry` | ✓ | ✗ | 来自 `workspaces.yaml`，切只读即撤销，行保留 |
 | 新增根 | `manual` | ✓ | ✓ | 会话内「添加目录」产生，落 `manual-roots.yaml` |
 
-`W` = 切 `rw` 并授予；`R` = 切 `ro` 并撤销 —— 两者都**只改行内模式，不删行**。只有「移除」才删覆盖层条目。
+`W` = 切 `rw` 并授予；`R` = 切 `ro` 并撤销 —— 两者都**只改行内模式，不删行**。只有「移除」才删覆盖层条目。v0.4 起，这里的授予/撤销都会扇出到同工作区全部 live 会话（见上节）。
 
 ## 已知限制（诚实清单）
 
 - **Windows**：据宿主实现，`registerWritableRoot` 只对 file tools 生效，shell 不受约束；跨平台行为待实测。
 - **主根不可撤销**：见上表；「额外」授予只影响台账。
+- **扇出只覆盖 live 会话**：会话结束后授权随之消失；恢复（resume）后需重新走自动补授或手动点「全部重新批准」。
+- **成员判定只看主根**：两个工作区若主根互为父子目录，cwd 永远只命中主根精确相等的那个；子目录会话不会被任何工作区认领。
 - **新增根不清理磁盘**：「移除」只删登记，不删目录，也不会删覆盖层之外的任何东西。
 - **客户端 UI 未经真机全链路验证**：`npm run test:client` 是假 React 结构冒烟（槽位/token/文案/定位），真实 GUI 内的点击流仍需人工过一遍。
 - 安装路径（profile bundles 注册）尚未端到端验证，见安装一节注记。

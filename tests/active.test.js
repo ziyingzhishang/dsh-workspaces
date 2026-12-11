@@ -30,11 +30,15 @@ test("isWithin：按路径段比较，/a/bc 不命中 /a/b", () => {
   assert.equal(isWithin("", "/a"), false);
 });
 
-test("resolveActiveWorkspace：最长前缀优先（/base/eco/docs 命中更深的根）", () => {
-  const hit = resolveActiveWorkspace(workspaces, "/base/eco/docs/sub");
+test("resolveActiveWorkspace：v0.4 精确主根 —— cwd === roots[0] 才算归属成员", () => {
+  const hit = resolveActiveWorkspace(workspaces, "/base/eco");
   assert.equal(hit.workspace.id, "eco");
-  assert.equal(hit.matchedBy, "prefix");
-  assert.equal(hit.matchedRoot, "/base/eco/docs");
+  assert.equal(hit.matchedBy, "primary");
+  assert.equal(hit.matchedRoot, "/base/eco");
+  // 子目录会话不再并入（前缀包含会把外部子目录会话误吸进本工作区）。
+  assert.equal(resolveActiveWorkspace(workspaces, "/base/eco/docs/sub").workspace, null);
+  // 次级根（即使 rw）也不定义归属成员。
+  assert.equal(resolveActiveWorkspace(workspaces, "/base/eco/docs").workspace, null);
 });
 
 test("resolveActiveWorkspace：cwd 不在任何根下时退回 id == 目录名", () => {
@@ -75,10 +79,10 @@ test("buildActive：无会话时不抛错，全空且 lost=false", () => {
 });
 
 test("buildActive：ro 根即使用户持有也不算 missing（本来就不该授予）", () => {
-  const session = { header: { cwd: "/base/shared" } };
-  const active = buildActive({ workspaces, session, granted: [], checkExists: false });
+  const session = { header: { cwd: "/base/eco" } };
+  const active = buildActive({ workspaces, session, granted: [{ path: "/base/shared" }], checkExists: false });
   assert.equal(active.workspaceId, "eco");
   assert.deepEqual(active.readonly.map((r) => r.path), ["/base/shared"]);
-  assert.equal(active.missing.length, 2, "只统计 rw 根");
+  assert.deepEqual(active.missing, ["/base/eco", "/base/eco/docs"], "只统计 rw 根");
   assert.equal(active.expected.some((r) => r.path === "/base/shared"), false);
 });

@@ -276,6 +276,50 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
     : fail(`[4] closed=${emptyWhenClosed} open=${openShowsPop} chip=${chip.cls}/${chip.text}`);
 }
 
+/* ====================== [6] v0.4 扇出可视：scope 行 + 子代理继承开关 ====================== */
+{
+  const fixture = {
+    workspaceId: "eco",
+    workspaceName: "生态设计项目",
+    cwd: "/a/src",
+    scope: { sessions: 3, subagentInherit: false, settingsErrors: [] },
+    expected: [{ path: "/a", exists: true }],
+    readonly: [],
+    granted: [{ path: "/a" }],
+    missing: [],
+    extra: [],
+  };
+  const rows = rootRows(fixture);
+  const noop = () => {};
+  const baseProps = {
+    active: fixture, rows, busy: false, busyPath: null, error: "", note: "",
+    addOpen: false, addPath: "", addBusy: false, addError: "",
+    style: { position: "fixed" },
+    onGrant: noop, onReapprove: noop, onSetMode: noop, onRemove: noop, onClose: noop,
+    onToggleAdd: noop, onAddChange: noop, onAddSubmit: noop, onAddCancel: noop,
+    onPick: noop, canPick: false, onToggleInherit: noop,
+  };
+  const offTree = PopView({ ...baseProps, inheritBusy: false });
+  renderAll(offTree, "inherit-off");
+  const offText = flattenText(offTree).join(" | ");
+  const offOk = offText.includes("同区 3 个 live 会话") && offText.includes("子代理继承：关");
+
+  const onTree = PopView({ ...baseProps, active: { ...fixture, scope: { sessions: 1, subagentInherit: true, settingsErrors: [] } }, inheritBusy: false });
+  const onText = flattenText(onTree).join(" | ");
+  const onOk = onText.includes("同区 1 个 live 会话") && onText.includes("子代理继承：开");
+
+  const busyText = flattenText(PopView({ ...baseProps, inheritBusy: true })).join(" | ");
+  const busyOk = busyText.includes("设置中…");
+
+  const errTree = PopView({ ...baseProps, active: { ...fixture, scope: { sessions: 2, subagentInherit: true, settingsErrors: ["settings 顶层应是对象"] } } });
+  const errText = flattenText(errTree).join(" | ");
+  const errOk = errText.includes("设置文件异常");
+
+  offOk && onOk && busyOk && errOk
+    ? ok("[6] v0.4 扇出可视：scope 行（同区 N 个 live 会话）+ 子代理继承 开/关/设置中/设置文件异常")
+    : fail(`[6] off=${offOk} on=${onOk} busy=${busyOk} err=${errOk} text=${JSON.stringify([offText, onText])}`);
+}
+
 /* ====================== [5] popover 定位 ====================== */
 {
   const vp = { width: 1200, height: 800 };

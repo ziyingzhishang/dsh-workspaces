@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.3：根升为一等实体（overlay 持久化新增根 + mode + W/R 只切模式不删行 + 与声明根统一优先级）。",

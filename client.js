@@ -291,7 +291,7 @@ window.__ModuleLoader__.load({
       const {
         active, rows, busy, busyPath, error, note,
         addOpen, addPath, addBusy, addError, style,
-        onGrant, onReapprove, onSetMode, onRemove, onClose,
+        onGrant, onReapprove, onSetMode, onRemove, onClose, onToggleInherit, inheritBusy,
         onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick,
       } = props || {};
       const workspaceId = active?.workspaceId ?? null;
@@ -385,6 +385,19 @@ window.__ModuleLoader__.load({
             "div",
             { className: "dsw-pop-hint" },
             missingCount > 0 ? "lost 根不会静默变可用，需重新批准" : "主根由会话边界决定 · W/R 切换会持久化，行不会消失",
+            workspaceId !== null && active?.scope
+              ? h(
+                  "span",
+                  null,
+                  ` · 同区 ${active.scope.sessions} 个 live 会话 · `,
+                  h(
+                    "button",
+                    { type: "button", className: "dsw-linkbtn", disabled: busy || inheritBusy === true, onClick: onToggleInherit, title: "控制新出现的子代理会话是否自动继承本工作区授权（已授的不会回收）" },
+                    inheritBusy === true ? "设置中…" : `子代理继承：${active.scope.subagentInherit ? "开" : "关"}`,
+                  ),
+                  active.scope.settingsErrors?.length ? h("span", { className: "dsw-tag dsw-tag--lost", title: active.scope.settingsErrors.join("；") }, "设置文件异常") : null,
+                )
+              : null,
           ),
           h("div", { className: "dsw-pop-acts" }, buttons),
         ),
@@ -399,6 +412,8 @@ window.__ModuleLoader__.load({
       anchor: null,
       busy: false,
       busyPath: null,
+      busyInherit: false,
+      settings: null,
       error: "",
       note: "",
       addOpen: false,
@@ -454,7 +469,7 @@ window.__ModuleLoader__.load({
             const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
-            patch({ active: data?.active ?? null, error: "", loaded: true });
+            patch({ active: data?.active ?? null, settings: data?.settings ?? null, error: "", loaded: true });
           } catch (e) {
             patch({ error: `读取失败：${e?.message ?? e}`, loaded: true });
           } finally {
@@ -542,6 +557,23 @@ window.__ModuleLoader__.load({
         patch({ error: `移除失败：${e?.message ?? e}` });
       } finally {
         patch({ busy: false, busyPath: null });
+      }
+    }
+
+    /** v0.4：切换「子代理是否自动继承工作区授权」（写 settings.yaml 工作区覆盖）。 */
+    async function toggleInherit() {
+      const current = store.active?.scope?.subagentInherit;
+      if (typeof current !== "boolean" || store.busyInherit === true) return;
+      patch({ busyInherit: true, error: "" });
+      try {
+        const data = await postJson("/api/dsh-workspaces/inherit", { enabled: !current });
+        if (data?.ok === false) patch({ error: data?.error ?? "设置失败" });
+        else flashNote(`子代理${data?.subagentInherit === true ? "继承" : "不继承"}工作区授权（新会话生效）`);
+        await load();
+      } catch (e) {
+        patch({ error: `设置失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busyInherit: false });
       }
     }
 
@@ -735,6 +767,8 @@ window.__ModuleLoader__.load({
           onReapprove: (path) => grant(path),
           onSetMode: (path, mode) => setMode(path, mode),
           onRemove: (path) => removeRoot(path),
+          onToggleInherit: () => toggleInherit(),
+          inheritBusy: state.busyInherit === true,
           onPick: () => pickAndAdd(),
           canPick: env.canPick === true,
           onClose: () => patch({ open: false, addOpen: false, addPath: "", addError: "" }),

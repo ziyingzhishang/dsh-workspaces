@@ -1,14 +1,16 @@
-# P1 接口契约（v0.3）—— host 与 client 的唯一约定
+# P1 接口契约（v0.4）—— host 与 client 的唯一约定
 
 本文件是冻结契约：host 半区按它实现路由，client 半区只依赖它。改动需双方同步并升版本。
 
-## 0. v0.3 变化摘要
+## 0. v0.4 变化摘要
 
-根从「注册表里的静态声明」升为**一等实体**：
+授权从「会话级」升为**工作区级扇出**（v0.3 的根实体模型不变）：
 
-- 会话内新增的根持久化到覆盖层 `~/.dsh/workspaces/manual-roots.yaml`（`DSH_WORKSPACES_MANUAL` 可覆盖路径），与注册表声明的根**同一优先级**参与最长前缀匹配；
-- 每个根带 `mode: rw|ro`；`W`/`R` 只切模式（并授予/撤销），**不再删除根行**；
-- 只有 `remove` 才删除覆盖层条目（声明根不可移除，只能切只读）。
+- 写操作路由（`grant/revoke/setmode/add/remove`）与 `ws_workspace` 工具一次作用于**同工作区全部 live 会话**，响应带 `scope` 与按根聚合结果；
+- 成员判定收敛为**精确主根**：`session.header.cwd === workspace.roots[0].path`（不再是最长前缀；子目录/次级根不算）；
+- `active` 块新增 `scope`；`roots[]` 新增 `appliedTo`（该根被几个 live 会话持有）；
+- 快照新增 `settings` 块；新增 `POST /inherit` 切换子代理继承开关（写 `settings.yaml`）。
+- 新增子代理会话是否自动补授，由 `subagentInherit`（全局默认 `true`，工作区可覆盖）控制。
 
 ## 1. 路由
 
@@ -22,10 +24,23 @@
 | POST | `/api/dsh-workspaces/revoke` | `{ "path": string }` | 撤销单个根（= 切只读，行保留） |
 | POST | `/api/dsh-workspaces/setmode` | `{ "path": string, "mode": "rw"\|"ro" }` | 显式切模式：rw 授予 / ro 撤销并写覆盖层 |
 | POST | `/api/dsh-workspaces/remove` | `{ "path": string }` | 删覆盖层条目 + 撤销（声明根拒绝） |
+| POST | `/api/dsh-workspaces/inherit` | `{ "enabled": boolean }` | 切换当前工作区的子代理继承开关（写 `settings.yaml`） |
 
 约定：所有路由 `requestBody: "buffered"`；鉴权走 dsh-web 签名 Cookie，只能从 GUI 内调用（裸 curl 一律 401，不代表路由不存在）。
 
 失败一律 `{ ok: false, error, active? }`，HTTP 400；成功 `{ ok: true, ... , active }`。
+
+写操作（`grant/revoke/setmode/add/remove`）成功响应额外带扇出结果（`inherit` 只带开关本身）：
+
+```jsonc
+{
+  "ok": true,
+  "scope": { "sessions": 3, "subagentInherit": true },   // 本次扇出覆盖的 live 会话数
+  "granted": [{ "path": "/abs/a", "sessions": 3 }],      // 成功：按根聚合（同根多会话合并）
+  "failed":  [{ "path": "/abs/b", "sessions": 1, "error": "…" }], // 部分失败不中断，最多保留前 3 条 error
+  "active": { /* 见下 */ }
+}
+```
 
 ### `active` 块（各路由共用同一结构）
 
@@ -33,24 +48,37 @@
 {
   "workspaceId": "eco",              // null = 当前 cwd 不落在任何已登记工作区
   "workspaceName": "生态设计项目",
-  "matchedBy": "prefix",             // prefix | id | none
+  "matchedBy": "primary",            // primary（精确主根）| id（工作区 id == cwd 目录名）| none
   "cwd": "/abs/cwd",
   "roots": [                         // 合并注册表声明 + 覆盖层后的全部根（唯一权威列表）
     { "path": "/abs/a", "mode": "rw", "source": "registry", "overridden": false,
-      "addedAt": "", "exists": true, "granted": true, "lost": false },
+      "addedAt": "", "exists": true, "granted": true, "lost": false, "appliedTo": 3 },
     { "path": "/abs/m", "mode": "ro", "source": "manual", "overridden": false,
-      "addedAt": "2026-12-11T09:26:16.418Z", "exists": true, "granted": false, "lost": false }
+      "addedAt": "2026-12-11T09:26:16.418Z", "exists": true, "granted": false, "lost": false, "appliedTo": 0 }
   ],
   "expected":  [{ "path": "/abs/a", "mode": "rw", "exists": true, "source": "registry" }], // rw 且存在 → 应授予
   "readonly":  [{ "path": "/abs/m", "mode": "ro", "exists": true, "source": "manual" }],   // ro：只登记不授予
   "granted":   [{ "path": "/abs/a", "at": "…", "source": "auto" }],
   "missing":   ["/abs/a"],           // expected - granted → UI 显示「lost」
   "extra":     [],                   // granted - expected → UI 显示「额外」
-  "lost":      false
+  "lost":      false,
+  "scope": { "sessions": 3, "subagentInherit": true,  // v0.4：同区 live 会话数 + 继承开关
+             "settingsErrors": [] }
 }
 ```
 
-`workspaceId` 判定：用 `session.cwd` 与每个根的 `path` 做**最长前缀匹配**（`/a/b` 命中 `/a` 但优先 `/a/b`）；无命中再退回「工作区 `id` == cwd 目录名」；仍无 → `null`。覆盖层新增的根同样参与匹配。
+`workspaceId` 判定（v0.4）：`session.cwd` **精确等于**某工作区主根（`roots[0]`）→ `matchedBy: "primary"`；否则退回「工作区 `id` == cwd 目录名」→ `"id"`；仍无 → `null`。覆盖层新增的根只影响根列表，**不参与成员判定**。
+
+`scope.sessions` 统计同区 live 会话数（root + 子代理），`subagentInherit` 是生效值（工作区覆盖 > 全局），`settingsErrors` 透传设置文件解析错误。
+
+快照（`/status`）顶层另有：
+
+```jsonc
+{
+  "settings": { "path": "/Users/me/.dsh/workspaces/settings.yaml", "exists": true,
+                "subagentInherit": true, "workspaces": [{"id":"eco","subagentInherit":false}], "errors": [] }
+}
+```
 
 `lost`：`missing.length > 0` 且会话存在——即会话恢复后授权丢失，UI 提示重授。`ro` 根永远不会进 `missing`（本来就不该授予）。
 
@@ -85,11 +113,14 @@ workspaces:
   - **主根**（= 会话 cwd 的根）：只给文字「不可撤销」，不给 `W/R`（写权限来自会话 cwd 沙箱边界，按根撤销无效）；若主根本身是新增根，仍可「移除」。
   - **声明根**：`W`/`R` 分段切换，行保留；不可移除。
   - **新增根**（`source=manual`）：`W`/`R` 切换 + 「移除」；移除删的是覆盖层登记，不是磁盘目录。
-- 数据来源只经上面八条路由，不直连引擎。
+- popover 根行上方显示 `scope` 行：「同区 N 个 live 会话 · 子代理继承：开/关」（点击调 `/inherit`，写入中禁点 + 「设置中…」）；设置文件解析失败时追加「设置文件异常」标记。
+- 数据来源只经上面九条路由，不直连引擎。
 
 ## 4. 已知约束（别踩）
 
 - 授予是**会话级且进程 spawn 时固定**：popover 必须提示「已打开的终端/构建进程要重启才拿到权限」。
-- 子 agent 不继承授予：Lead 会话授予不影响成员会话。
+- 子 agent 继承由 `settings.yaml` 控制：默认继承（`subagentInherit: true`），但只对**新出现**的子代理会话生效，已授不回收；扇出操作不受此开关限制（显式操作总是覆盖同区全部 live 会话）。
+- 扇出只覆盖**当前 live** 会话：结束后授权随会话消失，resume 后需重新补授（自动或点「全部重新批准」）。
+- 成员判定只看主根：两个工作区主根互为父子时，cwd 只命中精确相等的那一个。
 - 主根不可通过插件撤销：`ws_workspace({action:"revoke"})` 只影响台账与登记根，会话 cwd 的写权限来自沙箱边界。
 - 路由返回必须是无损 JSON（`toLosslessJson` 已就位），client 侧不要依赖 `undefined` 字段。

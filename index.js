@@ -16,6 +16,8 @@ import { loadRegistry, registryPath } from "./lib/manifest.js";
 import { listGrants, grantRoot, revokeRoot } from "./lib/grants.js";
 import { buildActive, normalizeDir } from "./lib/active.js";
 import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceRoots, upsertRoot, dropRoot, workspaceIdOfRoot } from "./lib/roots.js";
+import { readSettings, writeSettings, normalizeSettings, toRawSettings, upsertInherit, effectiveInherit } from "./lib/settings.js";
+import { sessionsOfWorkspace, shouldAutoGrant, aggregate } from "./lib/scope.js";
 import { registerRoutes } from "./lib/routes.js";
 import { guardAddPath } from "./lib/safety.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
@@ -47,7 +49,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.3`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.4`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
@@ -72,6 +74,12 @@ export function renderStatus(value) {
       : `授予状态: ${missing} 根未授予（lost）→ 用 action=grant 重新授予`,
   );
   if ((value?.errors ?? []).length > 0) lines.push(`注册表问题: ${value.errors.join("；")}`);
+  const scope = active.scope ?? {};
+  if (active.workspaceId !== null && active.workspaceId !== undefined) {
+    lines.push(`工作区授予: ${scope.sessions ?? 0} 个 live 会话同区持有 rw 根（子代理继承：${scope.subagentInherit === false ? "关" : "开"}）`);
+    const partial = (active.roots ?? []).filter((root) => root.mode === "rw" && typeof root.appliedTo === "number" && root.appliedTo < (scope.sessions ?? 0));
+    if (partial.length > 0) lines.push(`扇出缺口: ${partial.map((root) => `${root.path}（${root.appliedTo}/${scope.sessions}）`).join("、")}`);
+  }
   return [{ type: "text", text: lines.join("\n") }];
 }
 
@@ -81,20 +89,104 @@ export function apply(ctx) {
   const known = new Map(); // sessionId -> { session, workspaceId }（仅用于诊断，WeakMap 语义在 ledger 里）
   const services = () => ({ sandboxPolicy: readService(ctx, "sandboxPolicy") });
 
-  /** 注册表 ∪ 覆盖层（v0.3：根为 {path, mode} 一等实体）。 */
+  /** 注册表 ∪ 覆盖层 ∪ 设置（v0.4：设置含子代理继承开关）。 */
   const merged = () => {
     const registry = loadRegistry();
     const manual = readManual();
-    return { registry, manual, workspaces: mergeWorkspaces(registry.workspaces, manual.map) };
+    const settings = readSettings();
+    return { registry, manual, settings, workspaces: mergeWorkspaces(registry.workspaces, manual.map) };
+  };
+
+  // ── v0.4 工作区扇出 ────────────────────────────────────────────────────
+  // 宿主没有「工作区级授权」通道（见 docs/授权模型检讨_20261211.md），
+  // 所以一次工作区级操作 = 对同工作区每个 live 会话分别调用 registerWritableRoot。
+  // 归集口径：cwd 精确等于工作区主根（roots[0]），与宿主 WorkspaceRegistry.attachSession 一致。
+  // 监听器纪律：agent/created 的序列监听器若抛错会阻断建会话/恢复会话，故此处全量防御。
+
+  /** 宿主 live 会话原始列表（同步；服务缺失/未注入时为空数组，永不抛）。 */
+  const agentList = () => {
+    try {
+      const agents = readService(ctx, "agents");
+      const list = typeof agents?.list === "function" ? agents.list() : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+
+  /** 同工作区 live 会话视图（只含 cwd === 主根的会话）。 */
+  const scopeViews = (workspaceId) => {
+    if (workspaceId === null || workspaceId === undefined) return [];
+    try {
+      return sessionsOfWorkspace(merged().workspaces, agentList(), workspaceId);
+    } catch {
+      return [];
+    }
+  };
+
+  /** 扇出目标：同区 live 会话；opts.session 额外并入（新会话可能还没进列表）。 */
+  const scopeTargets = (workspaceId, options = {}) => {
+    const views = scopeViews(workspaceId);
+    const session = options.session;
+    if (session !== undefined && session !== null && !views.some((view) => view.session === session)) {
+      views.unshift({ session, id: session.header?.id ?? "", cwd: normalizeDir(session.header?.cwd ?? "") });
+    }
+    if (options.scope === "session") return views.filter((view) => view.session === session);
+    return views;
+  };
+
+  /** 把若干根授予「同工作区每个 live 会话」，逐会话收集再按根聚合。 */
+  const fanoutGrant = (workspaceId, paths, options = {}) => {
+    const list = (Array.isArray(paths) ? paths : []).map((path) => normalizeDir(path)).filter((path) => path !== "");
+    const views = scopeTargets(workspaceId, options);
+    const results = [];
+    for (const view of views) {
+      for (const path of list) {
+        const result = grantRoot(services(), view.session, path, { label: options.label ?? null, source: options.source ?? "auto" });
+        results.push({ path: result.path ?? path, ok: result.ok === true, duplicate: result.duplicate === true, error: result.error, sessionId: view.id });
+      }
+    }
+    return { ...aggregate(results), sessions: views.length, results };
+  };
+
+  /** 从「同工作区每个 live 会话」撤销一个根（与授权对称）。 */
+  const fanoutRevoke = (workspaceId, path, options = {}) => {
+    const target = normalizeDir(path);
+    if (target === "") return { ok: false, granted: [], failed: [{ path: target, sessions: 0, error: "缺少 path" }], sessions: 0 };
+    const views = scopeTargets(workspaceId, options);
+    const results = views.map((view) => {
+      const result = revokeRoot(view.session, target, options.source ?? "manual");
+      // 幂等：会话本来就没持有（例如先切 R 再 remove）→ 视为成功，不算失败。
+      const idempotent = result.ok !== true && /未被授予|没有已授予的根/.test(result.error ?? "");
+      return { path: target, ok: result.ok === true || idempotent, error: idempotent ? undefined : result.error, sessionId: view.id };
+    });
+    const merged = aggregate(results);
+    return { ...merged, ok: merged.failed.length === 0, sessions: views.length, results };
   };
 
   /** 只读快照：注册表 + 覆盖层 + 当前会话持有情况 + active 块。 */
   const snapshot = (session) => {
-    const { registry, manual, workspaces } = merged();
+    const { registry, manual, settings, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
     const active = buildActive({ workspaces, session, granted });
     const expectedRw = new Set(active.expected.map((root) => root.path));
     const grantedPaths = new Set(granted.map((item) => item.path));
+    // v0.4 工作区扇出面：同区 live 会话数 + 每根「几个会话持有」（只读诊断，不触发授予）
+    let scoped = [];
+    try {
+      scoped = scopeViews(active.workspaceId);
+    } catch {
+      scoped = [];
+    }
+    const holdings = scoped.map((view) => new Set(listGrants(view.session).map((item) => item.path)));
+    for (const root of active.roots) root.appliedTo = holdings.filter((set) => set.has(root.path)).length;
+    active.scope = {
+      sessions: scoped.length,
+      sessionIds: scoped.map((view) => view.id).filter((id) => id !== "").slice(0, 12),
+      subagentInherit: effectiveInherit(settings, active.workspaceId),
+      settingsPath: settings.path,
+      settingsErrors: settings.errors,
+    };
     return {
       ok: registry.errors.length === 0,
       registryPath: registry.path,
@@ -104,7 +196,14 @@ export function apply(ctx) {
       manualExists: manual.exists,
       manualErrors: manual.errors,
       manualOverlayCount: [...manual.map.values()].reduce((sum, roots) => sum + roots.length, 0),
-      errors: [...registry.errors, ...manual.errors],
+      settings: {
+        path: settings.path,
+        exists: settings.exists,
+        subagentInherit: settings.subagentInherit,
+        workspaces: [...settings.workspaces].map(([id, entry]) => ({ id, ...entry })),
+        errors: settings.errors,
+      },
+      errors: [...registry.errors, ...manual.errors, ...settings.errors],
       session: session === undefined || session === null ? null : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null },
       grants: granted,
       diff: {
@@ -118,34 +217,47 @@ export function apply(ctx) {
   };
 
   /**
-   * 给会话授予其所属工作区的全部 rw 根。
-   * @returns {{granted: Array<{path: string, duplicate?: boolean}>, failed: Array<{path: string, error: string}>, active: object}}
+   * 授予：默认按工作区扇出到同区每个 live 会话；options.scope="session" 时只授当前会话（新会话补授）。
+   * 返回的 granted/failed 是「按根聚合」的结果（sessions = 成功/失败的会话数）。
    */
   const ensureFor = (session, options = {}) => {
     const source = options.source ?? "auto";
-    const empty = { granted: [], failed: [], active: buildActive({ workspaces: [], session, granted: [] }) };
+    const emptyScope = { sessions: 0, okCount: 0, failCount: 0 };
+    const empty = { granted: [], failed: [], active: buildActive({ workspaces: [], session, granted: [] }), scope: emptyScope };
     if (session === undefined || session === null || typeof session !== "object") {
-      return { ...empty, failed: [{ path: "", error: "缺少活跃 Session 对象（授予必须绑定会话）" }] };
+      return { ...empty, failed: [{ path: "", sessions: 0, error: "缺少活跃 Session 对象（授予必须绑定会话）" }] };
     }
     const { workspaces } = merged();
     const before = buildActive({ workspaces, session, granted: listGrants(session) });
     if (before.workspaceId === null) return { ...empty, active: before };
 
     const only = typeof options.only === "string" && options.only.trim() !== "" ? normalizeDir(options.only) : null;
-    const targets = only === null ? before.expected : before.expected.filter((root) => root.path === only);
+    const targets = (only === null ? before.expected : before.expected.filter((root) => root.path === only)).map((root) => root.path);
     if (only !== null && targets.length === 0) {
-      return { granted: [], failed: [{ path: only, error: "该路径不是当前工作区的 rw 根（或不在注册表内）" }], active: before };
+      return { granted: [], failed: [{ path: only, sessions: 0, error: "该路径不是当前工作区的 rw 根（或不在注册表内）" }], active: before, scope: emptyScope };
     }
 
-    const granted = [];
-    const failed = [];
-    for (const root of targets) {
-      const result = grantRoot(services(), session, root.path, { label: before.workspaceName, source });
-      if (result.ok) granted.push({ path: result.path, ...(result.duplicate ? { duplicate: true } : {}) });
-      else failed.push({ path: result.path, error: result.error ?? "未知原因" });
+    const result = fanoutGrant(before.workspaceId, targets, { label: before.workspaceName, source, scope: options.scope, session });
+    const after = buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+    return {
+      granted: result.granted,
+      failed: result.failed,
+      active: after,
+      scope: { sessions: result.sessions, okCount: result.okCount, failCount: result.failCount },
+    };
+  };
+
+  /** 自动授予（新会话 / 热重载补授共用）：子代理默认继承，但工作区可关。同步、绝不抛。 */
+  const autoGrant = (session, source) => {
+    try {
+      const { workspaces, settings } = merged();
+      const active = buildActive({ workspaces, session, granted: [] });
+      const origin = session.header?.origin === "subagent" ? "subagent" : "root";
+      if (!shouldAutoGrant(settings, active.workspaceId, origin)) return { skipped: "subagent-inherit-off", active };
+      return ensureFor(session, { source, scope: "session" });
+    } catch (error) {
+      return { granted: [], failed: [{ path: "", sessions: 0, error: `自动授予异常：${error?.message ?? error}` }], active: {}, skipped: null };
     }
-    const after = buildActive({ workspaces, session, granted: listGrants(session) });
-    return { granted, failed, active: after };
   };
 
   /** v0.3：撤销 = 切换为只读（根行保留，覆盖层持久化 mode=ro）。 */
@@ -176,15 +288,18 @@ export function apply(ctx) {
     const root = before.find((item) => item.path === target);
     if (root === undefined) return { ok: false, path: target, error: "该路径不是当前工作区的根（先添加，再切换模式）" };
     if (root.source === "registry" && root.mode === nextMode && !root.overridden) {
-      // 仍是覆盖层没有覆盖过的声明根且模式相同：无需写盘，但 rw 需要确保已授予。
-      const granted = nextMode === "rw" ? grantRoot(services(), session, target, { label: workspace.name, source: "manual" }) : { ok: true };
+      // 仍是覆盖层没有覆盖过的声明根且模式相同：无需写盘，但 rw 需要确保已授予（工作区扇出）。
+      const granted = nextMode === "rw" ? fanoutGrant(id, [target], { label: workspace.name, source: "manual", session }) : { ok: true, failed: [], sessions: 0, failCount: 0 };
+      const failed = granted.failed ?? [];
       return {
-        ok: granted.ok === true,
+        ok: failed.length === 0,
         path: target,
         mode: nextMode,
         changed: false,
-        error: granted.ok === true ? null : (granted.error ?? "授予失败"),
+        error: failed.length === 0 ? null : (failed[0]?.error ?? "授予失败"),
+        appliedTo: (granted.sessions ?? 0) - (granted.failCount ?? 0),
         active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+        scope: { sessions: granted.sessions ?? 0, failed },
       };
     }
     if (root.mode === nextMode) {
@@ -200,11 +315,24 @@ export function apply(ctx) {
 
     const written = writeManual({ version: manual.version ?? 1, map: upsertRoot(manual.map, id, target, nextMode) });
     if (!written.ok) return { ok: false, path: target, error: written.error };
-    const applied = nextMode === "rw" ? grantRoot(services(), session, target, { label: workspace.name, source: "manual" }) : revokeRoot(session, target, "manual");
-    if (applied.ok !== true) {
-      // 执行面失败 → 覆盖层回滚，保持账本与根集合一致。
-      writeManual({ version: manual.version ?? 1, map: manual.map });
-      return { ok: false, path: target, error: applied.error ?? "授予/撤销失败（已回滚覆盖层）" };
+    // v0.4：写盘后扇出到同工作区全部 live 会话（当前会话也在这批里）。部分失败不回滚覆盖层，
+    // 失败会话留在 lost（UI 显示扇出缺口），再执行一次 grant 即可补齐。
+    const applied = nextMode === "rw"
+      ? fanoutGrant(id, [target], { label: workspace.name, source: "manual", session })
+      : fanoutRevoke(id, target, { source: "manual", session });
+    const failed = applied.failed ?? [];
+    const after = buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+    if (failed.length > 0) {
+      return {
+        ok: false,
+        path: target,
+        mode: nextMode,
+        changed: true,
+        error: failed.map((item) => `${item.sessions} 个会话失败：${item.error}`).join("；"),
+        appliedTo: (applied.sessions ?? 0) - (applied.failCount ?? 0),
+        active: after,
+        scope: { sessions: applied.sessions ?? 0, failed },
+      };
     }
     return {
       ok: true,
@@ -212,7 +340,9 @@ export function apply(ctx) {
       mode: nextMode,
       changed: true,
       error: null,
-      active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+      appliedTo: applied.sessions ?? 0,
+      active: after,
+      scope: { sessions: applied.sessions ?? 0, failed: [] },
     };
   };
 
@@ -230,8 +360,16 @@ export function apply(ctx) {
     }
     const written = writeManual({ version: manual.version ?? 1, map: dropRoot(manual.map, id, target) });
     if (!written.ok) return { ok: false, path: target, error: written.error };
-    revokeRoot(session, target, "manual");
-    return { ok: true, path: target, removed: true, error: null, active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }) };
+    // v0.4：撤销必须与授权对称扇出，否则会出现「本会话已撤销、同区其它会话还能写」的假象。
+    const revoked = fanoutRevoke(id, target, { source: "manual", session });
+    return {
+      ok: revoked.failed.length === 0,
+      path: target,
+      removed: true,
+      error: revoked.failed.length === 0 ? null : revoked.failed.map((item) => `${item.sessions} 个会话撤销失败：${item.error}`).join("；"),
+      active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+      scope: { sessions: revoked.sessions, failed: revoked.failed },
+    };
   };
 
   /**
@@ -258,17 +396,26 @@ export function apply(ctx) {
       }
       const written = writeManual({ version: manual.version ?? 1, map: upsertRoot(manual.map, id, guard.path, "rw") });
       if (!written.ok) return { ok: false, path: guard.path, error: written.error };
-      const result = grantRoot(services(), session, guard.path, { label: workspace.name, source: "manual" });
-      if (result.ok !== true) {
-        writeManual({ version: manual.version ?? 1, map: manual.map }); // 回滚
-        return { ok: false, path: guard.path, error: result.error ?? "授予失败（已回滚覆盖层）" };
+      const result = fanoutGrant(id, [guard.path], { label: workspace.name, source: "manual", session });
+      if (result.failed.length > 0) {
+        // 部分失败不回滚覆盖层（同 setMode）：失败会话留 lost，重试 grant 补齐。
+        return {
+          ok: false,
+          path: guard.path,
+          workspaceId: id,
+          error: result.failed.map((item) => `${item.sessions} 个会话失败：${item.error}`).join("；"),
+          active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+          scope: { sessions: result.sessions, failed: result.failed },
+        };
       }
       return {
         ok: true,
         path: guard.path,
         workspaceId: id,
         error: null,
+        appliedTo: result.sessions,
         active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+        scope: { sessions: result.sessions, failed: [] },
       };
     } catch (error) {
       return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
@@ -281,6 +428,42 @@ export function apply(ctx) {
     return bound?.session;
   };
 
+  /** 设置子代理继承开关（工作区级覆盖；workspaceId=null 时改全局默认）。同步、不抛。 */
+  const setInherit = (workspaceId, enabled) => {
+    try {
+      const { settings } = merged();
+      const id = typeof workspaceId === "string" && workspaceId.trim() !== "" ? workspaceId.trim() : null;
+      const next = {
+        version: settings.version ?? 1,
+        subagentInherit: settings.subagentInherit !== false,
+        workspaces: settings.workspaces,
+      };
+      if (id === null) next.subagentInherit = enabled === true;
+      else next.workspaces = upsertInherit(settings.workspaces, id, enabled === true);
+      const written = writeSettings(next);
+      if (!written.ok) return { ok: false, path: written.path, error: written.error ?? "写入设置失败" };
+      return { ok: true, path: written.path, workspaceId: id, subagentInherit: id === null ? next.subagentInherit : effectiveInherit(next, id), error: null };
+    } catch (error) {
+      return { ok: false, path: null, error: `内部异常：${error?.message ?? error}` };
+    }
+  };
+
+  // v0.4：装配时对已存在会话补授一次（插件热重载后账本为空，已打开的会话需要重新登记）。
+  // 只授当前会话（scope=session），避免把「本来就该独立受限」的子代理批量放权；子代理是否继承走 settings。
+  try {
+    for (const agent of agentList()) {
+      const session = agent?.session ?? agent;
+      if (session === null || typeof session !== "object") continue;
+      try {
+        autoGrant(session, "replay");
+      } catch {
+        /* 单会话失败不影响其它 */
+      }
+    }
+  } catch {
+    /* agents 服务未就绪（首次装配早于会话恢复）→ 交给 agent/created */
+  }
+
   const disposeEvents = ctx.on("agent/created", ({ agent, source }) => {
     const session = agent?.session;
     if (session === undefined || session === null) return;
@@ -292,10 +475,13 @@ export function apply(ctx) {
       if (previous !== undefined && previous !== session) known.delete(previous.header?.id);
     }
     known.set(session.header?.id ?? String(Math.random()), { session, at: new Date().toISOString() });
-    // 自动授予：每个新会话各自重新授予（P0 实测：授权不继承）。
+    // 自动授予：新会话自己需要一次（P0 实测：授权不继承）；子代理是否自动继承由工作区设置决定。
+    // 纪律：这里的序列监听器若抛错会阻断建会话/恢复会话，故 autoGrant 内部全量 catch，外层再兜一层。
     try {
-      const result = ensureFor(session, { source: "auto" });
-      if (result.failed.length > 0) {
+      const result = autoGrant(session, "auto");
+      if (result.skipped === "subagent-inherit-off") {
+        console.info(`[dsh-workspaces] 子代理会话 ${session.header?.id ?? "?"} 按工作区设置不继承授权`);
+      } else if ((result.failed ?? []).length > 0) {
         console.warn(`[dsh-workspaces] 自动授予部分失败（${result.failed.length}）：${result.failed.map((item) => `${item.path}: ${item.error}`).join("；")}`);
       }
     } catch (error) {
@@ -322,14 +508,17 @@ export function apply(ctx) {
   const disposeTool = ctx.tools.register({
     name: "ws_workspace",
     description:
-      "工作区与可写根管理。action=status 读取当前工作区、各根与授予状态；action=grant 把当前工作区的 rw 根授予本会话（= 重新授予 / 修复 lost）；" +
-      "action=setmode 切换某个根的读写模式（需 path + mode=rw|ro，写覆盖层持久化）；action=remove 移除覆盖层新增的根（需 path）；action=revoke 等价 setmode(path, ro)。授予只对本会话生效，resume 与子 agent 需重新授予。",
+      "工作区与可写根管理。action=status 读取当前工作区、各根与授予状态（含工作区扇出：几个 live 会话持有）；action=grant 把当前工作区的 rw 根授予同工作区全部活跃会话（= 重新授予 / 修复 lost）；" +
+      "action=setmode 切换某个根的读写模式（需 path + mode=rw|ro，写覆盖层持久化，同样扇出到同区全部会话）；action=remove 移除覆盖层新增的根（需 path）；action=revoke 等价 setmode(path, ro)；" +
+      "action=inherit 设置子代理是否自动继承工作区授权（需 inherit=true|false，可选 workspaceId；省略 = 改全局默认）。",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["status", "grant", "revoke", "setmode", "remove"], description: "缺省 status" },
+        action: { type: "string", enum: ["status", "grant", "revoke", "setmode", "remove", "inherit"], description: "缺省 status" },
         path: { type: "string", description: "action=revoke/setmode/remove 时必填：目标绝对路径" },
         mode: { type: "string", enum: ["rw", "ro"], description: "action=setmode 时必填" },
+        inherit: { type: "boolean", description: "action=inherit 时必填：子代理是否自动继承工作区授权" },
+        workspaceId: { type: "string", description: "action=inherit 时可选：只改该工作区的覆盖；省略 = 全局默认" },
       },
     },
     output: toolOutput,
@@ -339,15 +528,25 @@ export function apply(ctx) {
       try {
         if (action === "grant") {
           const result = ensureFor(session, { source: "tool" });
-          return { ...snapshot(session), action, granted: result.granted, failed: result.failed };
+          return { ...snapshot(session), action, granted: result.granted, failed: result.failed, scope: result.scope };
         }
         if (action === "revoke" || action === "setmode") {
           const result = setMode(session, args?.path, action === "revoke" ? "ro" : args?.mode);
-          return { ...snapshot(session), action, mode: { ok: result.ok, path: result.path, mode: result.mode ?? null, changed: result.changed === true, error: result.error ?? null } };
+          return {
+            ...snapshot(session),
+            action,
+            mode: { ok: result.ok, path: result.path, mode: result.mode ?? null, changed: result.changed === true, error: result.error ?? null, appliedTo: result.appliedTo ?? null },
+            scope: result.scope ?? null,
+          };
         }
         if (action === "remove") {
           const result = removeRoot(session, args?.path);
-          return { ...snapshot(session), action, removed: { ok: result.ok, path: result.path, error: result.error ?? null } };
+          return { ...snapshot(session), action, removed: { ok: result.ok, path: result.path, error: result.error ?? null }, scope: result.scope ?? null };
+        }
+        if (action === "inherit") {
+          const id = typeof args?.workspaceId === "string" && args.workspaceId.trim() !== "" ? args.workspaceId.trim() : (snapshot(session)?.active?.workspaceId ?? null);
+          const result = setInherit(id, args?.inherit);
+          return { ...snapshot(session), action, inheritSet: { ok: result.ok, workspaceId: result.workspaceId ?? null, subagentInherit: result.subagentInherit ?? null, error: result.error ?? null } };
         }
         return { ...snapshot(session), action: "status" };
       } catch (error) {
@@ -373,6 +572,7 @@ export function apply(ctx) {
     addManual,
     setMode,
     removeRoot,
+    setInherit,
     resolveSession,
   });
 
