@@ -21,18 +21,18 @@ window.__ModuleLoader__.load({
 
     /* ============================== 样式 ============================== */
     const CSS = `
-.dsw-chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;max-width:300px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
+.dsw-chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;width:220px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
 .dsw-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
 .dsw-chip--open{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-chip--idle{border-style:dashed}
 .dsw-chip--on{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
 .dsw-chip--scoped{border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4));border-style:dashed;background:transparent}
-.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-label-tertiary,#adb2b8)}
+.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
 .dsw-chip--warn{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.1))}
 .dsw-chip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#adb2b8)}
 .dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
 .dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b);box-shadow:0 0 0 2.5px var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.16))}
-.dsw-chip-name{font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb);max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-chip-name{flex:1 1 auto;min-width:0;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsw-chip-n{flex:none;min-width:78px;text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b)}
 .dsw-chip-caret{flex:none;font-size:9px;color:var(--dsw-alias-label-caption,#8f949b);margin-left:1px;transition:transform .15s ease}
 .dsw-chip--open .dsw-chip-caret{transform:rotate(180deg)}
@@ -43,7 +43,6 @@ window.__ModuleLoader__.load({
 .dsw-pop-hd{padding:12px 14px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-pop-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary,#f9fafb)}
 .dsw-pop-mark{color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px}
-.dsw-pop-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1;color:var(--dsw-alias-label-caption,#8f949b);border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));border-radius:4px;padding:3px 5px;font-weight:400}
 .dsw-pop-desc{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#adb2b8);margin-top:5px;line-height:1.6}
 .dsw-pop-desc b{color:var(--dsw-alias-label-primary,#f9fafb);font-weight:500}
 .dsw-pop-body{padding:8px;max-height:300px;overflow:auto}
@@ -54,9 +53,8 @@ window.__ModuleLoader__.load({
 .dsw-rrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-ri{width:22px;height:22px;flex:none;border-radius:6px;display:grid;place-items:center;font-size:11px;color:var(--dsw-alias-label-tertiary,#adb2b8);background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.14))}
 .dsw-rb{flex:1;min-width:0}
-.dsw-rn{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb)}
-.dsw-rp{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsw-ra{flex:none;display:flex;align-items:center;gap:5px}
+.dsw-rn{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb)}
+.dsw-ra{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}
 .dsw-tag{height:15px;padding:0 5px;border-radius:3px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));font-size:9.5px;line-height:13px;font-weight:500;color:var(--dsw-alias-label-tertiary,#adb2b8)}
 .dsw-tag--w{color:var(--dsw-alias-state-business-primary,#3b82f6);border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
 .dsw-tag--r{color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
@@ -71,7 +69,7 @@ window.__ModuleLoader__.load({
 .dsw-linkbtn{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#3b82f6);font-size:11px;cursor:pointer;padding:2px 0}
 .dsw-linkbtn:hover{text-decoration:underline}
 .dsw-linkbtn--danger{color:var(--dsw-alias-state-error-primary,#ef4444)}
-.dsw-ra-act{display:inline-flex;align-items:center;gap:6px}
+.dsw-ra-act{display:inline-flex;align-items:center;gap:8px}
 .dsw-btn{height:26px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;cursor:pointer;transition:background .15s ease}
 .dsw-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-btn--primary{background:var(--dsw-alias-button-primary-fill,#3b82f6);border-color:var(--dsw-alias-button-primary-fill,#3b82f6);color:var(--dsw-alias-label-on-color,#ffffff);font-weight:500}
@@ -86,6 +84,21 @@ window.__ModuleLoader__.load({
 .dsw-addrow{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-addinput{flex:1;min-width:0;height:26px;padding:0 8px;box-sizing:border-box;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:var(--dsw-alias-bg-layer-1,#1c1c1e);color:var(--dsw-alias-label-primary,#f9fafb);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none}
 .dsw-addinput:focus{border-color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.dsw-rname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-pop-sec{display:flex;align-items:center;gap:8px;padding:9px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
+.dsw-sec-lab{flex:1;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#d1d5db);line-height:1.4}
+.dsw-sec-desc{font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b);margin-top:2px;line-height:1.4}
+.dsw-iconbtn{width:22px;height:22px;padding:0;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.dsw-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#f9fafb)}
+.dsw-iconbtn--danger:hover{background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.1));border-color:var(--dsw-alias-state-error-primary,#ef4444);color:var(--dsw-alias-state-error-primary,#ef4444)}
+.dsw-iconbtn:disabled{opacity:.5;cursor:not-allowed}
+.dsw-switch{position:relative;flex:none;width:28px;height:16px;padding:0;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.14));cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.dsw-switch::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#adb2b8);transition:transform .15s ease,background .15s ease}
+.dsw-switch[aria-checked="true"]{background:var(--dsw-alias-state-business-primary,#3b82f6);border-color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.dsw-switch[aria-checked="true"]::after{transform:translateX(12px);background:var(--dsw-alias-label-on-color,#fff)}
+.dsw-switch:disabled{opacity:.55;cursor:not-allowed}
+.dsw-switch:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
+
 `;
 
     /* ============================== 纯数据 ============================== */
@@ -160,7 +173,7 @@ window.__ModuleLoader__.load({
             exists: r?.exists !== false,
             // v0.6.1：来源四态。registry=工作区声明根；manual=本会话添加；approval=越界审批；
             // session=会话 cwd 本身（宿主主边界，插件收不掉）。
-            source: ["manual", "approval", "session"].includes(r?.source) ? r.source : "registry",
+            source: ["manual", "approval", "temporary", "session"].includes(r?.source) ? r.source : "registry",
             // 只有本会话级授予可收回；registry/session 由工作区声明或会话边界决定。
             revocable: r?.revocable === true,
             overridden: r?.overridden === true,
@@ -228,69 +241,84 @@ window.__ModuleLoader__.load({
       const { row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
-      const canToggle = r.main !== true && r.source !== "session";
-      const removable = r.source === "manual";
-      // 审批/添加得来的会话级授予可收回（插件自己登记过，能 dispose）。
-      const revocable = r.revocable === true || r.source === "approval";
+      // v0.6.2：W/R 只对「能持久化的根」开放。registry=声明根、manual=本会话添加（写覆盖层）；
+      // approval/temporary 是沙箱边界级授权，模式不可持久化，给了按钮只会报错，故不渲染。
+      const canToggle = r.main !== true && (r.source === "registry" || r.source === "manual");
+      // 撤销类动作统一成一个图标按钮（v0.6.2）：
+      // manual = 从写覆盖层里删掉这条根；approval/temporary = 收回本会话的沙箱授权。
+      // 对用户是同一个动作「把这条根从清单撤掉」，差异只是持久化位置，不该给两套图标。
+      const canDrop = r.revocable === true || r.source === "manual";
+      const dropTitle =
+        r.source === "manual"
+          ? "移除该根（持久化，不删磁盘目录）"
+          : r.source === "approval"
+            ? "收回本会话对该目录的授权"
+            : r.source === "temporary"
+              ? "收回本会话的临时授权"
+              : "撤销该根";
 
-      let action = null;
-      if (r.lost && r.main !== true) {
-        action = h(
-          "button",
-          { type: "button", className: "dsw-linkbtn", disabled: rowBusy, onClick: () => onReapprove?.(r.path) },
-          "重新批准",
-        );
-      } else if (canToggle && !revocable) {
-        // 审批根不给 W/R：它的存在本身就是会话级授予，收/留走「收回」，不写覆盖层。
-        action = h(
-          "div",
-          { className: "dsw-seg", role: "group", "aria-label": "读写模式" },
-          h(
-            "button",
-            {
-              type: "button",
-              className: r.mode === "rw" ? "dsw-on" : "",
-              disabled: rowBusy,
-              title: "可写：授予本会话写权限（写覆盖层，持久化）",
-              "aria-pressed": r.mode === "rw" ? "true" : "false",
-              onClick: () => (r.mode === "rw" ? onSetMode?.(r.path, "rw") : onSetMode?.(r.path, "rw")),
-            },
-            "W",
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: r.mode === "ro" ? "dsw-on" : "",
-              disabled: rowBusy,
-              title: "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
-              "aria-pressed": r.mode === "ro" ? "true" : "false",
-              onClick: () => onSetMode?.(r.path, "ro"),
-            },
-            "R",
-          ),
-        );
-      }
+      const seg = canToggle
+        ? h(
+            "div",
+            { className: "dsw-seg" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: r.mode === "rw" ? "dsw-on" : "",
+                disabled: rowBusy,
+                "aria-pressed": r.mode === "rw" ? "true" : "false",
+                title: "可写：授予本会话写权限（写覆盖层，持久化）",
+                onClick: () => onSetMode?.(r.path, "rw"),
+              },
+              "W",
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: r.mode === "ro" ? "dsw-on" : "",
+                disabled: rowBusy,
+                "aria-pressed": r.mode === "ro" ? "true" : "false",
+                title: "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
+                onClick: () => onSetMode?.(r.path, "ro"),
+              },
+              "R",
+            ),
+          )
+        : null;
 
-      // 移除（v0.3）：只对新增根（覆盖层条目）出现；删的是根登记，不是磁盘目录。
-      // 收回（v0.6.1）：审批得来的额外根，撤销的是宿主 sandboxPolicy 登记（本会话有效期内）。
-      const removeBtn = removable
+      const dropBtn = canDrop
         ? h(
             "button",
-            { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "移除该根：删除覆盖层登记（磁盘与注册表不变）", onClick: () => onRemove?.(r.path) },
-            "移除",
+            {
+              type: "button",
+              className: "dsw-iconbtn dsw-iconbtn--danger",
+              disabled: rowBusy,
+              title: dropTitle,
+              "aria-label": dropTitle,
+              onClick: () => (r.source === "manual" ? onRemove?.(r.path) : onRevokeGrant?.(r.path)),
+            },
+            "⊖",
           )
-        : revocable
-          ? h(
-              "button",
-              { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "收回该根：撤销本会话的越界授权（磁盘与注册表不变）", onClick: () => onRevokeGrant?.(r.path) },
-              "收回",
-            )
+        : null;
+
+      const lock =
+        !canToggle && !canDrop
+          ? h("span", { className: "dsw-lock", title: "主根的写权限来自会话 cwd 的沙箱边界，插件按根撤销无效" }, "不可撤销")
           : null;
+
+      const reapprove = r.lost
+        ? h(
+            "button",
+            { type: "button", className: "dsw-linkbtn", disabled: rowBusy, onClick: () => onReapprove?.(r.path) },
+            "重新批准",
+          )
+        : null;
 
       return h(
         "div",
-        { className: `dsw-rrow${r.main ? " dsw-rrow--main" : ""}` },
+        { className: `dsw-rrow${r.main ? " dsw-rrow--main" : ""}`, title: r.path },
         h("div", { className: "dsw-ri" }, r.icon),
         h(
           "div",
@@ -298,29 +326,18 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "dsw-rn" },
-            h("span", null, r.name),
+            h("span", { className: "dsw-rname" }, r.name),
             r.main ? h("span", { className: "dsw-tag dsw-tag--root" }, "主根") : null,
             r.source === "manual" ? h("span", { className: "dsw-tag dsw-tag--w" }, "新增") : null,
             r.source === "approval" ? h("span", { className: "dsw-tag dsw-tag--w" }, "审批") : null,
+            r.source === "temporary" ? h("span", { className: "dsw-tag dsw-tag--w" }, "临时") : null,
             r.source === "session" ? h("span", { className: "dsw-tag" }, "会话边界") : null,
-            r.overridden ? h("span", { className: "dsw-tag" }, "已改模式") : null,
+            r.mode === "ro" ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读") : null,
+            !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
+            r.lost ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost") : null,
           ),
-          h("div", { className: "dsw-rp", title: r.path }, r.path),
         ),
-        h(
-          "div",
-          { className: "dsw-ra" },
-          r.lost
-            ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost")
-            : r.mode === "ro"
-              ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读")
-              : h("span", { className: "dsw-tag dsw-tag--w" }, "可写"),
-          !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
-          action === null && removeBtn === null
-            ? null
-            : h("div", { className: "dsw-ra-act" }, action, removeBtn),
-          r.main ? h("span", { className: "dsw-lock" }, "不可撤销") : null,
-        ),
+        h("div", { className: "dsw-ra" }, reapprove, seg, dropBtn, lock),
       );
     }
 
@@ -335,20 +352,21 @@ window.__ModuleLoader__.load({
       const unregistered = active?.unregistered === true;
       const missingCount = (active?.missing ?? []).length;
       const rwCount = (active?.expected ?? []).length + (active?.extra ?? []).length;
+      const scope = workspaceId !== null && active?.scope ? active.scope : null;
 
       let desc = null;
       if (workspaceId === null) {
-        // v0.6.1：会话有真实边界时不能只说「未登记」——越界审批根就在这儿生效。
         desc = unregistered
-          ? "当前会话的 cwd 未登记为工作区，按会话实时边界显示（主边界收不掉，审批根可收回）。"
+          ? "cwd 未登记为工作区：按会话实时边界显示。此处的「添加目录」只是本会话的临时授权，重开会话即失效。"
           : "当前会话的 cwd 不在任何已登记工作区内。";
-      } else if (missingCount > 0) desc = `会话已恢复，授权不继承：\u5df2\u91cd\u5efa ${Math.max(0, rwCount - missingCount)} 个根，\u8fd8\u6709 ${missingCount} 个 lost 需重新批准。`;
+      } else if (missingCount > 0) desc = `会话已恢复，授权不继承：已重建 ${Math.max(0, rwCount - missingCount)} 个根，还有 ${missingCount} 个 lost 需重新批准。`;
       else desc = "写边界生效中。W 授予本会话可写，R 撤销为只读（磁盘权限不变）。";
 
-      // 底栏只留「添加」与「完成」：不再有一键全撤的「关闭工作区」（逐根移除即可），
-      // 也不再有「批准并打开」（逐行「重新批准」已覆盖）。lost 仍给一个批量入口。
+      // 底栏只留「添加」与「完成」：逐根移除即可，不做一键全撤。
+      // v0.6.2：未登记会话同样给「添加目录」，走 /add-temp 只授本会话（不写覆盖层）。
+      const canAdd = workspaceId !== null || unregistered;
       const buttons = [];
-      if (workspaceId !== null) {
+      if (canAdd) {
         const addLabel = addOpen ? "收起输入" : "＋ 添加目录";
         const addClick = addOpen || canPick !== true ? onToggleAdd : onPick;
         buttons.push(h("button", { key: "add", type: "button", className: "dsw-btn", onClick: addClick }, addLabel));
@@ -372,10 +390,9 @@ window.__ModuleLoader__.load({
           { className: "dsw-pop-hd" },
           h(
             "div",
-            { className: "dsw-pop-title" },
+            { className: "dsw-pop-title", title: workspaceId !== null ? `工作区 id：${workspaceId}` : "会话实时边界" },
             h("span", { className: "dsw-pop-mark" }, "◈"),
             h("span", null, active?.workspaceName ?? "未匹配工作区"),
-            workspaceId !== null ? h("span", { className: "dsw-pop-id" }, `work: ${workspaceId}`) : null,
           ),
           h("div", { className: "dsw-pop-desc" }, desc),
         ),
@@ -390,7 +407,7 @@ window.__ModuleLoader__.load({
                 "div",
                 { className: "dsw-empty" },
                 unregistered
-                  ? "会话边界来自 cwd，无需登记；想让它变成可管理的工作区，写进 ~/.dsh/workspaces/workspaces.yaml。"
+                  ? "会话边界来自 cwd，无需登记；要让改动持久生效，写进 ~/.dsh/workspaces/workspaces.yaml。"
                   : workspaceId === null
                     ? "在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后，会话 cwd 命中即自动识别。"
                     : "该工作区没有登记任何根目录。",
@@ -422,26 +439,43 @@ window.__ModuleLoader__.load({
           : null,
         addError ? h("div", { className: "dsw-empty dsw-empty--warn" }, addError) : null,
         note ? h("div", { className: "dsw-note" }, note) : null,
+        scope
+          ? h(
+              "div",
+              { className: "dsw-pop-sec" },
+              h(
+                "div",
+                { className: "dsw-sec-lab" },
+                "子代理继承",
+                h("div", { className: "dsw-sec-desc" }, `新建子代理会话是否自动继承本工作区授权 · 同区 ${scope.sessions} 个 live 会话`),
+              ),
+              scope.settingsErrors?.length
+                ? h("span", { className: "dsw-tag dsw-tag--lost", title: scope.settingsErrors.join("；") }, "设置文件异常")
+                : null,
+              h("button", {
+                type: "button",
+                className: "dsw-switch",
+                role: "switch",
+                "aria-checked": scope.subagentInherit ? "true" : "false",
+                "aria-label": "子代理继承",
+                disabled: busy || inheritBusy === true,
+                title: "控制新出现的子代理会话是否自动继承本工作区授权（已授的不会回收）",
+                onClick: onToggleInherit,
+              }),
+            )
+          : null,
         h(
           "div",
           { className: "dsw-pop-ft" },
           h(
             "div",
             { className: "dsw-pop-hint" },
-            missingCount > 0 ? "lost 根不会静默变可用，需重新批准" : "主根由会话边界决定 · W/R 切换会持久化，行不会消失",
-            workspaceId !== null && active?.scope
-              ? h(
-                  "span",
-                  null,
-                  ` · 同区 ${active.scope.sessions} 个 live 会话 · `,
-                  h(
-                    "button",
-                    { type: "button", className: "dsw-linkbtn", disabled: busy || inheritBusy === true, onClick: onToggleInherit, title: "控制新出现的子代理会话是否自动继承本工作区授权（已授的不会回收）" },
-                    inheritBusy === true ? "设置中…" : `子代理继承：${active.scope.subagentInherit ? "开" : "关"}`,
-                  ),
-                  active.scope.settingsErrors?.length ? h("span", { className: "dsw-tag dsw-tag--lost", title: active.scope.settingsErrors.join("；") }, "设置文件异常") : null,
-                )
-              : null,
+            missingCount > 0
+              ? "lost 根不会静默变可用，需重新批准"
+              : workspaceId === null
+                ? "临时授权仅本会话有效 · 收回后需重新添加"
+                : "主根由会话边界决定 · W/R 切换会持久化，行不会消失",
+            inheritBusy === true ? " · 设置中…" : null,
           ),
           h("div", { className: "dsw-pop-acts" }, buttons),
         ),
@@ -537,7 +571,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.6.1";
+    const CLIENT_VERSION = "0.6.2";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
@@ -709,11 +743,18 @@ window.__ModuleLoader__.load({
         return;
       }
       patch({ addBusy: true, addError: "" });
+      // v0.6.2：已登记工作区走 /add（写覆盖层，持久化）；未登记会话走 /add-temp（只授本会话）。
+      const temporary = (store.active?.workspaceId ?? null) === null;
+      const url = temporary ? "/api/dsh-workspaces/add-temp" : "/api/dsh-workspaces/add";
       try {
-        const data = await postJson("/api/dsh-workspaces/add", { path: value });
+        const data = await postJson(url, { path: value });
         patch({ addOpen: false, addPath: "" });
         await load();
-        flashNote(`已批准为新根：${baseName(data?.path ?? value)}`);
+        flashNote(
+          temporary
+            ? `已临时授权（仅本会话）：${baseName(data?.path ?? value)}`
+            : `已批准为新根：${baseName(data?.path ?? value)}`,
+        );
       } catch (e) {
         patch({ addError: `添加失败：${e?.message ?? e}` });
       } finally {

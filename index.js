@@ -52,7 +52,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.1`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.2`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
@@ -204,7 +204,9 @@ export function apply(ctx) {
   const snapshot = (session) => {
     const { registry, manual, settings, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
-    const active = activeOf({ workspaces, session, granted });
+    // 兜底同 addTemporary：宿主没有 sandboxPolicy.resolve 时（老版本/单测替身），
+    // 用本会话授予台账当边界，保证「授了就有行」；有实时边界时 activeOf 会优先用宿主裁决结果。
+    const active = activeOf({ workspaces, session, granted, liveRoots: granted.map((item) => item.path) });
     const expectedRw = new Set(active.expected.map((root) => root.path));
     const grantedPaths = new Set(granted.map((item) => item.path));
     // v0.4 工作区扇出面：同区 live 会话数 + 每根「几个会话持有」（只读诊断，不触发授予）
@@ -487,6 +489,57 @@ export function apply(ctx) {
         appliedTo: result.sessions,
         active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
         scope: { sessions: result.sessions, failed: [] },
+      };
+    } catch (error) {
+      return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
+    }
+  };
+
+  /**
+   * v0.6.2：未登记工作区的会话「添加目录」——只对本会话做临时授权，不写覆盖层。
+   * 为什么需要：没有 workspaceId 就没有归属工作区，/add 只能 400，客户端只好把按钮藏起来，
+   * 用户看到的是「有边界、能写，但没有添加入口」。
+   * 与 addManual 的差别只在归属：source="temporary"，只登记当前会话，重开/切会话即失效；
+   * 要持久化并扇出到同区会话，得先把 cwd 登记成工作区。
+   */
+  const addTemporary = (session, inputPath) => {
+    const guard = guardAddPath(inputPath);
+    if (!guard.ok) return { ok: false, path: "", error: guard.error };
+    if (session === null || session === undefined || typeof session !== "object") {
+      return { ok: false, path: guard.path, error: "缺少活跃 Session 对象：临时授权必须绑定会话" };
+    }
+    try {
+      const active = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+      if (active.workspaceId !== null) {
+        return {
+          ok: false,
+          path: guard.path,
+          workspaceId: active.workspaceId,
+          error: "当前会话属于已登记工作区：请用「添加目录」（会持久化并扇出到同区会话）",
+        };
+      }
+      const result = grantRoot(services(), session, guard.path, { label: "临时", source: "temporary" });
+      // 兜底：老宿主没有 sandboxPolicy.resolve 时，边界读不到（activeOf 的 liveRoots 会为空），
+      // 容易造成「授予成功但抽屉没有行」。这里把本会话已授予的路径当边界兜底，有 resolve 时会被覆盖。
+      const after = activeOf({
+        workspaces: merged().workspaces,
+        session,
+        granted: listGrants(session),
+        liveRoots: listGrants(session).map((item) => item.path),
+      });
+      if (!result.ok) {
+        return { ok: false, path: guard.path, workspaceId: null, error: result.error ?? "临时授权失败", active: after };
+      }
+      return {
+        ok: true,
+        path: guard.path,
+        workspaceId: null,
+        temporary: true,
+        duplicate: result.duplicate === true,
+        error: null,
+        appliedTo: 1,
+        active: after,
+        scope: { sessions: 1, failed: [] },
       };
     } catch (error) {
       return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
@@ -777,6 +830,7 @@ export function apply(ctx) {
     ensureFor,
     revoke,
     addManual,
+    addTemporary,
     setMode,
     removeRoot,
     setInherit,
