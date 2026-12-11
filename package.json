@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.5.2：会话解析冷兜底（切会话竞态不再回落绑定会话）。",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.6.1：真实边界入账（审批根出行/可收回、未登记会话按会话边界显示）。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",

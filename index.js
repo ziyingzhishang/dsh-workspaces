@@ -13,7 +13,7 @@
 // 关键约束（P0 实测）：授予绑定会话对象、进程 spawn 时固定、撤销即时、resume/子 agent 不继承。
 // 因此这里对「每个新会话」都重新授予；已持有则不重复注册（grantRoot 内部幂等）。
 import { loadRegistry, registryPath } from "./lib/manifest.js";
-import { listGrants, grantRoot, revokeRoot } from "./lib/grants.js";
+import { listGrants, grantRoot, revokeRoot, grantRecord } from "./lib/grants.js";
 import { buildActive, normalizeDir } from "./lib/active.js";
 import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceRoots, upsertRoot, dropRoot, workspaceIdOfRoot } from "./lib/roots.js";
 import { readSettings, writeSettings, normalizeSettings, toRawSettings, upsertInherit, effectiveInherit } from "./lib/settings.js";
@@ -91,6 +91,39 @@ export function apply(ctx) {
   let bound;
   const known = new Map(); // sessionId -> { session, workspaceId }（仅用于诊断，WeakMap 语义在 ledger 里）
   const services = () => ({ sandboxPolicy: readService(ctx, "sandboxPolicy") });
+
+  /**
+   * v0.6.1：读会话的**实时沙箱边界**（宿主裁决结果，不是我们的期望值）。
+   * 返回 { mode, roots } 或 null（服务缺失/未注入 → 退回旧的「只信注册表」行为）。
+   * roots 顺序：workspaceRoot（会话 cwd）在前，additionalWritableRoots 在后。
+   */
+  const liveBoundary = (session) => {
+    if (session === null || session === undefined) return null;
+    const policy = readService(ctx, "sandboxPolicy");
+    if (policy === null || policy === undefined || typeof policy.resolve !== "function") return null;
+    try {
+      const resolved = policy.resolve({ session });
+      if (resolved === null || typeof resolved !== "object") return null;
+      const roots = [];
+      if (typeof resolved.workspaceRoot === "string" && resolved.workspaceRoot !== "") roots.push(resolved.workspaceRoot);
+      for (const extraRoot of resolved.additionalWritableRoots ?? []) {
+        if (typeof extraRoot === "string" && extraRoot !== "") roots.push(extraRoot);
+      }
+      return { mode: resolved.mode ?? null, roots };
+    } catch {
+      return null;
+    }
+  };
+
+  /** buildActive 的统一入口：注入实时边界，保证每个 active 快照口径一致。 */
+  const activeOf = (input) => {
+    const boundary = liveBoundary(input?.session);
+    return buildActive({
+      ...input,
+      liveRoots: boundary?.roots ?? input?.liveRoots ?? [],
+      boundaryMode: boundary?.mode ?? input?.boundaryMode ?? null,
+    });
+  };
 
   /** 注册表 ∪ 覆盖层 ∪ 设置（v0.4：设置含子代理继承开关）。 */
   const merged = () => {
@@ -171,7 +204,7 @@ export function apply(ctx) {
   const snapshot = (session) => {
     const { registry, manual, settings, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
-    const active = buildActive({ workspaces, session, granted });
+    const active = activeOf({ workspaces, session, granted });
     const expectedRw = new Set(active.expected.map((root) => root.path));
     const grantedPaths = new Set(granted.map((item) => item.path));
     // v0.4 工作区扇出面：同区 live 会话数 + 每根「几个会话持有」（只读诊断，不触发授予）
@@ -229,12 +262,12 @@ export function apply(ctx) {
   const ensureFor = (session, options = {}) => {
     const source = options.source ?? "auto";
     const emptyScope = { sessions: 0, okCount: 0, failCount: 0 };
-    const empty = { granted: [], failed: [], active: buildActive({ workspaces: [], session, granted: [] }), scope: emptyScope };
+    const empty = { granted: [], failed: [], active: activeOf({ workspaces: [], session, granted: [] }), scope: emptyScope };
     if (session === undefined || session === null || typeof session !== "object") {
       return { ...empty, failed: [{ path: "", sessions: 0, error: "缺少活跃 Session 对象（授予必须绑定会话）" }] };
     }
     const { workspaces } = merged();
-    const before = buildActive({ workspaces, session, granted: listGrants(session) });
+    const before = activeOf({ workspaces, session, granted: listGrants(session) });
     if (before.workspaceId === null) return { ...empty, active: before };
 
     const only = typeof options.only === "string" && options.only.trim() !== "" ? normalizeDir(options.only) : null;
@@ -244,7 +277,7 @@ export function apply(ctx) {
     }
 
     const result = fanoutGrant(before.workspaceId, targets, { label: before.workspaceName, source, scope: options.scope, session });
-    const after = buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+    const after = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
     return {
       granted: result.granted,
       failed: result.failed,
@@ -257,7 +290,7 @@ export function apply(ctx) {
   const autoGrant = (session, source) => {
     try {
       const { workspaces, settings } = merged();
-      const active = buildActive({ workspaces, session, granted: [] });
+      const active = activeOf({ workspaces, session, granted: [] });
       const origin = session.header?.origin === "subagent" ? "subagent" : "root";
       if (!shouldAutoGrant(settings, active.workspaceId, origin)) return { skipped: "subagent-inherit-off", active };
       return ensureFor(session, { source, scope: "session" });
@@ -304,7 +337,7 @@ export function apply(ctx) {
         changed: false,
         error: failed.length === 0 ? null : (failed[0]?.error ?? "授予失败"),
         appliedTo: (granted.sessions ?? 0) - (granted.failCount ?? 0),
-        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+        active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
         scope: { sessions: granted.sessions ?? 0, failed },
       };
     }
@@ -315,7 +348,7 @@ export function apply(ctx) {
         mode: nextMode,
         changed: false,
         error: null,
-        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+        active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
       };
     }
 
@@ -327,7 +360,7 @@ export function apply(ctx) {
       ? fanoutGrant(id, [target], { label: workspace.name, source: "manual", session })
       : fanoutRevoke(id, target, { source: "manual", session });
     const failed = applied.failed ?? [];
-    const after = buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+    const after = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
     if (failed.length > 0) {
       return {
         ok: false,
@@ -352,6 +385,38 @@ export function apply(ctx) {
     };
   };
 
+  /**
+   * v0.6.1：收回「本会话级」的一个根（审批卡批准 / 添加目录得来的额外根）。
+   *
+   * 与 revoke(=setMode ro，写覆盖层) 的区别：那些根不在注册表/覆盖层里，没有可写的 mode，
+   * 收掉的唯一办法是 dispose 掉 registerWritableRoot 的登记（grants.revokeRoot）。
+   * 边界：
+   *   - 会话 cwd（沙箱主边界）收不掉 —— 只能换会话或切只读；
+   *   - 属于已登记工作区的根走 setMode/removeRoot（会持久化，语义不同），这里报错引导。
+   * @returns {{ok: boolean, path: string, source?: string|null, error?: string, active?: object}}
+   */
+  const revokeSessionGrant = (session, path) => {
+    const target = normalizeDir(path);
+    if (target === "") return { ok: false, path: target, error: "缺少 path" };
+    if (session === null || session === undefined) return { ok: false, path: target, error: "缺少活跃 Session 对象" };
+    const cwd = normalizeDir(session.header?.cwd ?? "");
+    if (target === cwd) {
+      return { ok: false, path: target, error: "会话 cwd 是沙箱主边界，收不掉；可切换只读或换会话" };
+    }
+    const { id } = locate(target);
+    if (id !== null) {
+      return { ok: false, path: target, error: "该路径属于已登记工作区的根：请用 W/R 或「移除」（会持久化），不走会话级收回" };
+    }
+    const record = grantRecord(session, target);
+    if (record === null) {
+      return { ok: false, path: target, error: "该目录没有本会话级的授予记录（可能已收回或非本会话授予）" };
+    }
+    const revoked = revokeRoot(session, target, "ui");
+    const active = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
+    if (!revoked.ok) return { ok: false, path: target, error: revoked.error ?? "收回失败", active };
+    return { ok: true, path: target, source: record.source ?? null, active };
+  };
+
   /** 移除一个根（仅覆盖层新增根）：删覆盖层条目 + 撤销授予；声明根不可移除。 */
   const removeRoot = (session, path) => {
     const target = normalizeDir(path);
@@ -373,7 +438,7 @@ export function apply(ctx) {
       path: target,
       removed: true,
       error: revoked.failed.length === 0 ? null : revoked.failed.map((item) => `${item.sessions} 个会话撤销失败：${item.error}`).join("；"),
-      active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+      active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
       scope: { sessions: revoked.sessions, failed: revoked.failed },
     };
   };
@@ -388,7 +453,7 @@ export function apply(ctx) {
     try {
       // 新增根的归属 = 当前活跃工作区（按会话 cwd 解析），而不是路径本身（它还不是任何根）。
       const { workspaces, manual } = merged();
-      const active = buildActive({ workspaces, session, granted: listGrants(session) });
+      const active = activeOf({ workspaces, session, granted: listGrants(session) });
       const id = active.workspaceId;
       const workspace = id === null ? null : workspaces.find((item) => item.id === id) ?? null;
       if (id === null || workspace === null) {
@@ -410,7 +475,7 @@ export function apply(ctx) {
           path: guard.path,
           workspaceId: id,
           error: result.failed.map((item) => `${item.sessions} 个会话失败：${item.error}`).join("；"),
-          active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+          active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
           scope: { sessions: result.sessions, failed: result.failed },
         };
       }
@@ -420,7 +485,7 @@ export function apply(ctx) {
         workspaceId: id,
         error: null,
         appliedTo: result.sessions,
-        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+        active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
         scope: { sessions: result.sessions, failed: [] },
       };
     } catch (error) {
@@ -716,6 +781,7 @@ export function apply(ctx) {
     removeRoot,
     setInherit,
     resolveSession,
+    revokeSessionGrant,
   });
 
   // ── v0.6 越界批准（方向 A 的 V2「越界可批准」+ D3「复用原生审批卡」）──────────

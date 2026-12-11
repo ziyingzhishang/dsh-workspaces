@@ -1,4 +1,4 @@
-# P1 接口契约（v0.4）—— host 与 client 的唯一约定
+# P1 接口契约（v0.6.1）—— host 与 client 的唯一约定
 
 本文件是冻结契约：host 半区按它实现路由，client 半区只依赖它。改动需双方同步并升版本。
 
@@ -11,6 +11,17 @@
 - `active` 块新增 `scope`；`roots[]` 新增 `appliedTo`（该根被几个 live 会话持有）；
 - 快照新增 `settings` 块；新增 `POST /inherit` 切换子代理继承开关（写 `settings.yaml`）。
 - 新增子代理会话是否自动补授，由 `subagentInherit`（全局默认 `true`，工作区可覆盖）控制。
+
+## 0. v0.6.1 变化摘要（真实边界入账）
+
+真机验证 v0.6 暴露两个「显示与实际不一致」的缺陷，v0.6.1 修的是**口径**：UI 显示的根 = 宿主真实裁决的可写根。
+
+- `active` 块新增 `unregistered` / `boundaryMode`；`roots[]` 新增 `source: "session" | "approval"` 与 `revocable`；
+- `roots[]` 数据源从「注册表 ∪ 覆盖层」扩为「注册表 ∪ 覆盖层 ∪ 宿主实时边界」：审批得来的额外根、会话 cwd 本身都会出行；
+- 新增 `POST /revoke-grant`：收回本会话级的额外根（dispose 授予登记，不写覆盖层）；cwd 主边界与已登记根被拒绝；
+- 胶囊新增 `scoped` 态：cwd 未登记为工作区但有真实写边界 → 「N 根 · 会话边界」，不再假报「未打开」。
+
+起因：① 新批准的目录只让胶囊数字 +1，抽屉里没有行（`roots` 只含注册表根，`extra` 无人渲染）；② 切到未登记工作区的会话仍显示「工作区 · 未打开」，而越界审批根照样生效。
 
 ## 0. 会话参数（v0.5）
 
@@ -47,6 +58,7 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 | POST | `/api/dsh-workspaces/revoke` | `{ "path": string }` | 撤销单个根（= 切只读，行保留） |
 | POST | `/api/dsh-workspaces/setmode` | `{ "path": string, "mode": "rw"\|"ro" }` | 显式切模式：rw 授予 / ro 撤销并写覆盖层 |
 | POST | `/api/dsh-workspaces/remove` | `{ "path": string }` | 删覆盖层条目 + 撤销（声明根拒绝） |
+| POST | `/api/dsh-workspaces/revoke-grant` | `{ "path": string }` | **v0.6.1** 收回本会话级额外根（审批/添加得来的）；cwd 主边界与已登记根 → 400 |
 | POST | `/api/dsh-workspaces/inherit` | `{ "enabled": boolean }` | 切换当前工作区的子代理继承开关（写 `settings.yaml`） |
 
 约定：所有路由 `requestBody: "buffered"`；鉴权走 dsh-web 签名 Cookie，只能从 GUI 内调用（裸 curl 一律 401，不代表路由不存在）。
@@ -70,14 +82,19 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 ```jsonc
 {
   "workspaceId": "eco",              // null = 当前 cwd 不落在任何已登记工作区
-  "workspaceName": "生态设计项目",
+  "workspaceName": "生态设计项目",     // v0.6.1：未登记时退化为 cwd 末段（对话框标题里不再出现「工作区」占位）
   "matchedBy": "primary",            // primary（精确主根）| id（工作区 id == cwd 目录名）| none
+  "unregistered": false,             // v0.6.1：true = cwd 没登记成工作区（UI 按会话边界显示）
+  "boundaryMode": "workspace-write", // v0.6.1：宿主 sandboxPolicy.resolve 的真实模式；null = 服务不可用
   "cwd": "/abs/cwd",
-  "roots": [                         // 合并注册表声明 + 覆盖层后的全部根（唯一权威列表）
+  "roots": [                         // 注册表 ∪ 覆盖层 ∪ 宿主实时边界的全部根（唯一权威列表）
     { "path": "/abs/a", "mode": "rw", "source": "registry", "overridden": false,
       "addedAt": "", "exists": true, "granted": true, "lost": false, "appliedTo": 3 },
     { "path": "/abs/m", "mode": "ro", "source": "manual", "overridden": false,
-      "addedAt": "2026-12-11T09:26:16.418Z", "exists": true, "granted": false, "lost": false, "appliedTo": 0 }
+      "addedAt": "2026-12-11T09:26:16.418Z", "exists": true, "granted": false, "lost": false, "appliedTo": 0 },
+    // v0.6.1：以下两类行来自真实边界，不在注册表/覆盖层里
+    { "path": "/abs/cwd",  "mode": "rw", "source": "session",  "exists": true, "revocable": false }, // 会话主边界，收不掉
+    { "path": "/abs/out",  "mode": "rw", "source": "approval", "exists": true, "revocable": true  }  // 越界审批得来，可「收回」
   ],
   "expected":  [{ "path": "/abs/a", "mode": "rw", "exists": true, "source": "registry" }], // rw 且存在 → 应授予
   "readonly":  [{ "path": "/abs/m", "mode": "ro", "exists": true, "source": "manual" }],   // ro：只登记不授予
@@ -89,6 +106,8 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
              "settingsErrors": [] }
 }
 ```
+
+`roots[].source`（v0.6.1 四态）：`registry` 工作区声明根 / `manual` 覆盖层新增根 / `session` 会话 cwd 本身（宿主主边界）/ `approval` 越界审批授予的额外根。只有 `session`/`approval` 行带 `revocable` 语义：前者恒 `false`（宿主 cwd 决定，插件撤不掉），后者 `true`（可以 `/revoke-grant` 收回）。
 
 `workspaceId` 判定（v0.4）：`session.cwd` **精确等于**某工作区主根（`roots[0]`）→ `matchedBy: "primary"`；否则退回「工作区 `id` == cwd 目录名」→ `"id"`；仍无 → `null`。覆盖层新增的根只影响根列表，**不参与成员判定**。
 
@@ -130,14 +149,16 @@ workspaces:
 - 包清单：`exports["./client"] = "./client.js"`，`dsh.client = { platform: "web", immediately: true }`。
 - 形态：`window.__ModuleLoader__.load({ id, factory(require) {...} })`，React 通过 `require("react")` 取；`inject: ["slots", "uiWorkspace", "remoteAccess"]`（弹层走 `shell.overlay` 槽，不额外 inject）。
 - **胶囊**挂 `conversation.session.header.utilities`（只挂这一处，不挂 `actions`），定宽防抖动；点开为 `shell.overlay` 浮层 `dsh-workspaces.pop`，无遮罩、点外部/ESC 关闭。
-- 胶囊三段文案：未打开 →「工作区 / 未打开」；正常 →「N 根 · M 只读」；有 lost →「1/N 根 · M lost」+ 警示色。
+- 胶囊文案：未打开（无任何根）→「工作区 / 未打开」；**未登记但有真实边界**（v0.6.1）→「<cwd 末段> / N 根 · 会话边界」虚线边框；正常 →「N 根 · M 只读」；有 lost →「1/N 根 · M lost」+ 警示色。根数统一按 `active.roots` 计（不再用 `expected+extra`，否则审批根会让数字与抽屉行对不上）。
 - popover 内容自上而下：工作区名 + `work:id` → 根行列表 → 添加目录输入行 → 底栏 `[全部重新批准]`。
 - 根行语义：
   - **主根**（= 会话 cwd 的根）：只给文字「不可撤销」，不给 `W/R`（写权限来自会话 cwd 沙箱边界，按根撤销无效）；若主根本身是新增根，仍可「移除」。
   - **声明根**：`W`/`R` 分段切换，行保留；不可移除。
   - **新增根**（`source=manual`）：`W`/`R` 切换 + 「移除」；移除删的是覆盖层登记，不是磁盘目录。
+  - **审批根**（`source=approval`，v0.6.1）：标「审批」tag，只给「收回」（POST `/revoke-grant`）；不给 `W`/`R`——它的存在就是会话级授予，切模式会写出无意义的覆盖层条目。
+  - **会话边界根**（`source=session`，v0.6.1）：标「会话边界」tag，只显示「不可撤销」，无任何动作按钮；popover 说明文案改为「按会话实时边界显示（主边界收不掉，审批根可收回）」。
 - popover 根行上方显示 `scope` 行：「同区 N 个 live 会话 · 子代理继承：开/关」（点击调 `/inherit`，写入中禁点 + 「设置中…」）；设置文件解析失败时追加「设置文件异常」标记。
-- 数据来源只经上面九条路由，不直连引擎。
+- 数据来源只经上面十条路由，不直连引擎。
 
 ## 4. 已知约束（别踩）
 
@@ -188,6 +209,19 @@ ctx.on("tools/pre-execute", async (execution, next) => {
 - **只授本会话**：一次越界批准 ≠ 给同工作区其它会话放权（后者是「添加根」`action=add` 的语义，走扇出）。
 - 账本条目 `source: "approval"`、`label: "越界批准（本会话）"`，`ws_workspace(action=status)` 可见，会话结束即消失（与其它会话级授权一致）。
 - 授予后同一会话的后续写入直接命中第 5 步，不再弹窗；审批拒绝不写任何账本。
+
+### 5.3.1 收回（v0.6.1，`POST /revoke-grant`）
+
+审批得来的根只活在宿主的 `sandboxPolicy` 登记里，**没有**覆盖层条目可写，因此 v0.6 只能重启 DSH 让它消失。v0.6.1 补上收回：
+
+| 目标 | 结果 |
+|---|---|
+| 本会话级授予记录存在（`source=approval`/`manual`） | `revokeRoot(session, path)` → dispose 宿主登记 → 行消失，HTTP 200 |
+| `path === session.header.cwd` | 400「会话 cwd 是沙箱主边界，收不掉；可切换只读或换会话」 |
+| `path` 属于已登记工作区根（`locate` 命中） | 400「请用 W/R 或移除（会持久化），不走会话级收回」 |
+| 无本会话授予记录 | 400「可能已收回或非本会话授予」 |
+
+只影响当前会话：审批根本来就是会话级的（不扇出），会话结束即消失。
 
 ### 5.4 模型知情（systemPrompt.context）
 

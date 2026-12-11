@@ -334,6 +334,64 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
     : fail(`[5] below=${JSON.stringify(below)} right=${JSON.stringify(rightEdge)} bottomEdge=${JSON.stringify(bottomEdge)}`);
 }
 
+/* ====================== [7] v0.6.1 真实边界：审批根出行 + 未登记会话按会话边界显示 ====================== */
+{
+  // 未登记工作区但有真实边界：胶囊要说「N 根 · 会话边界」，而不是「未打开」。
+  const scopedActive = {
+    workspaceId: null,
+    workspaceName: "sandbox-demo",
+    unregistered: true,
+    cwd: "/tmp/sandbox-demo",
+    boundaryMode: "workspace-write",
+    expected: [],
+    readonly: [],
+    extra: [{ path: "/tmp/approved", source: "approval" }],
+    missing: [],
+    roots: [
+      { path: "/tmp/sandbox-demo", mode: "rw", source: "session", exists: true, revocable: false },
+      { path: "/tmp/approved", mode: "rw", source: "approval", exists: true, revocable: true },
+    ],
+  };
+  const scoped = chipState(scopedActive);
+  const scopedOk = scoped.cls === "scoped" && scoped.name === "sandbox-demo" && scoped.text === "2 根 · 会话边界";
+  const stillIdle = chipState({ workspaceId: null, expected: [], readonly: [], missing: [] });
+  const idleOk = stillIdle.cls === "idle" && stillIdle.text === "未打开";
+
+  const rows = rootRows(scopedActive);
+  const approvedRow = rows.find((r) => r.path === "/tmp/approved");
+  const sessionRow = rows.find((r) => r.path === "/tmp/sandbox-demo");
+  const mapOk = approvedRow?.source === "approval" && approvedRow?.revocable === true && sessionRow?.source === "session" && sessionRow?.revocable === false;
+
+  const noop = () => {};
+  const pop = PopView({
+    active: scopedActive, rows, busy: false, busyPath: null, error: "", note: "",
+    addOpen: false, addPath: "", addBusy: false, addError: "", style: { position: "fixed" },
+    onGrant: noop, onReapprove: noop, onSetMode: noop, onRemove: noop, onRevokeGrant: noop, onClose: noop,
+    onToggleAdd: noop, onAddChange: noop, onAddSubmit: noop, onAddCancel: noop, onPick: noop, canPick: false,
+  });
+  renderAll(pop, "scoped");
+  const popText = flattenText(pop).join(" | ");
+  // 行必须真的画出来（缺陷①：只计数不出行）；审批根给「收回」，会话边界根给「会话边界」标注。
+  const popOk = popText.includes("按会话实时边界显示") && popText.includes("审批") && popText.includes("会话边界") && popText.includes("收回") && popText.includes("/tmp/approved");
+
+  // 审批行：不给 W/R（不写覆盖层），只给「收回」。
+  const approvedTree = RootRowView({ row: approvedRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop, onRemove: noop, onRevokeGrant: noop });
+  const approvedCls = collectClasses(approvedTree);
+  const approvedText = flattenText(approvedTree).join("");
+  const approvedOk = !approvedCls.some((c) => c.includes("dsw-seg")) && approvedText.includes("收回") && approvedText.includes("审批");
+
+  // 回归：已登记工作区的渲染不受影响（作用域字段缺失时按旧口径）。
+  const registered = chipState({
+    workspaceId: "eco", workspaceName: "生态设计项目",
+    expected: [{ path: "/a" }, { path: "/b" }], readonly: [], missing: [],
+  });
+  const regOk = registered.cls === "on" && registered.text === "2 根 · 已批准";
+
+  scopedOk && idleOk && mapOk && popOk && approvedOk && regOk
+    ? ok(`[7] v0.6.1：未登记会话=「${scoped.name}/${scoped.text}」 · 审批根出行+「收回」 · 会话边界根只标注 · 登记工作区口径不变`)
+    : fail(`[7] scoped=${scopedOk}(${scoped.cls}/${scoped.text}) idle=${idleOk} map=${mapOk} pop=${popOk} approved=${approvedOk} reg=${regOk} text=${JSON.stringify(popText)}`);
+}
+
 /* ---------- 收尾 ---------- */
 if (failures) {
   console.log(`\n=== 存在 ${failures} 项 FAIL ===`);

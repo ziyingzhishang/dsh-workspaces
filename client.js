@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
 .dsw-chip--open{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-chip--idle{border-style:dashed}
 .dsw-chip--on{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
+.dsw-chip--scoped{border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4));border-style:dashed;background:transparent}
+.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-label-tertiary,#adb2b8)}
 .dsw-chip--warn{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.1))}
 .dsw-chip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#adb2b8)}
 .dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
@@ -114,12 +116,28 @@ window.__ModuleLoader__.load({
      */
     function chipState(active) {
       const workspaceId = active?.workspaceId ?? null;
-      if (workspaceId === null || workspaceId === undefined) {
-        return { cls: "idle", name: "工作区", text: "未打开", workspaceName: null };
-      }
-      const rw = (active?.expected ?? []).length + (active?.extra ?? []).length;
-      const ro = (active?.readonly ?? []).length;
+      // v0.6.1：根数以 active.roots 为准——审批得来的额外根现在也在里面，
+      // 旧口径（expected+extra）会把「已批准」算少，和抽屉里的行对不上。
+      const rows = Array.isArray(active?.roots) ? active.roots : null;
+      const rw = rows !== null
+        ? rows.filter((root) => root?.mode !== "ro").length
+        : (active?.expected ?? []).length + (active?.extra ?? []).length;
+      const ro = rows !== null ? rows.filter((root) => root?.mode === "ro").length : (active?.readonly ?? []).length;
       const missing = (active?.missing ?? []).length;
+      if (workspaceId === null || workspaceId === undefined) {
+        // 未登记工作区但会话有真实写边界（cwd = workspace-write）：显示「N 根 · 会话边界」。
+        // 旧逻辑在这里直接说「未打开」，而越界审批根照样生效——用户看到 0 根却写得进去。
+        if (rows === null || rows.length === 0) {
+          return { cls: "idle", name: "工作区", text: "未打开", workspaceName: null };
+        }
+        const scoped = active?.workspaceName ?? baseName(active?.cwd ?? "");
+        return {
+          cls: "scoped",
+          name: scoped === "" ? "工作区" : scoped,
+          text: `${rw} 根 · 会话边界`,
+          workspaceName: active?.workspaceName ?? null,
+        };
+      }
       const name = active?.workspaceName ?? "工作区";
       if (missing > 0) {
         const held = Math.max(0, rw - missing);
@@ -140,7 +158,11 @@ window.__ModuleLoader__.load({
             path: stripTrailingSep(r?.path),
             mode: r?.mode === "ro" ? "ro" : "rw",
             exists: r?.exists !== false,
-            source: r?.source === "manual" ? "manual" : "registry",
+            // v0.6.1：来源四态。registry=工作区声明根；manual=本会话添加；approval=越界审批；
+            // session=会话 cwd 本身（宿主主边界，插件收不掉）。
+            source: ["manual", "approval", "session"].includes(r?.source) ? r.source : "registry",
+            // 只有本会话级授予可收回；registry/session 由工作区声明或会话边界决定。
+            revocable: r?.revocable === true,
             overridden: r?.overridden === true,
             granted: r?.granted !== false,
             lost: r?.lost === true,
@@ -166,6 +188,7 @@ window.__ModuleLoader__.load({
         mode: r.mode,
         exists: r.exists,
         source: r.source,
+        revocable: r.revocable === true,
         overridden: r.overridden,
         main: r.path === mainPath,
         lost: r.mode === "rw" && (r.lost === true || r.granted === false),
@@ -193,18 +216,22 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 根行（v0.3）。根是 {path, mode} 一等实体，W/R 只是切 mode（写覆盖层，持久化）：
+     * 根行（v0.3 / v0.6.1）。根是 {path, mode} 一等实体，W/R 只是切 mode（写覆盖层，持久化）：
      *   - 主根：写权限来自会话 cwd 沙箱边界，插件按根撤销无效 → 只显示文字「不可撤销」，但主根若是新增根可移除；
      *   - 其余根（声明根 / 新增根，rw 或 ro）：W=切可写并授予，R=切只读并撤销，两种状态都保留行；
-     *   - 新增根（source=manual）额外给「移除」（删覆盖层条目，行消失）；声明根不可移除。
+     *   - 新增根（source=manual）额外给「移除」（删覆盖层条目，行消失）；声明根不可移除；
+     *   - v0.6.1 审批根（source=approval）给「收回」：登记根从沙箱边界撤掉，行随之消失；
+     *     会话边界根（source=session）是宿主 cwd 决定的主边界，插件收不掉，只标注。
      * lost 行优先给「重新批准」。
      */
     function RootRowView(props) {
-      const { row, busy, busyPath, onSetMode, onReapprove, onRemove } = props || {};
+      const { row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
-      const canToggle = r.main !== true;
+      const canToggle = r.main !== true && r.source !== "session";
       const removable = r.source === "manual";
+      // 审批/添加得来的会话级授予可收回（插件自己登记过，能 dispose）。
+      const revocable = r.revocable === true || r.source === "approval";
 
       let action = null;
       if (r.lost && r.main !== true) {
@@ -213,7 +240,8 @@ window.__ModuleLoader__.load({
           { type: "button", className: "dsw-linkbtn", disabled: rowBusy, onClick: () => onReapprove?.(r.path) },
           "重新批准",
         );
-      } else if (canToggle) {
+      } else if (canToggle && !revocable) {
+        // 审批根不给 W/R：它的存在本身就是会话级授予，收/留走「收回」，不写覆盖层。
         action = h(
           "div",
           { className: "dsw-seg", role: "group", "aria-label": "读写模式" },
@@ -245,13 +273,20 @@ window.__ModuleLoader__.load({
       }
 
       // 移除（v0.3）：只对新增根（覆盖层条目）出现；删的是根登记，不是磁盘目录。
+      // 收回（v0.6.1）：审批得来的额外根，撤销的是宿主 sandboxPolicy 登记（本会话有效期内）。
       const removeBtn = removable
         ? h(
             "button",
             { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "移除该根：删除覆盖层登记（磁盘与注册表不变）", onClick: () => onRemove?.(r.path) },
             "移除",
           )
-        : null;
+        : revocable
+          ? h(
+              "button",
+              { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "收回该根：撤销本会话的越界授权（磁盘与注册表不变）", onClick: () => onRevokeGrant?.(r.path) },
+              "收回",
+            )
+          : null;
 
       return h(
         "div",
@@ -266,6 +301,8 @@ window.__ModuleLoader__.load({
             h("span", null, r.name),
             r.main ? h("span", { className: "dsw-tag dsw-tag--root" }, "主根") : null,
             r.source === "manual" ? h("span", { className: "dsw-tag dsw-tag--w" }, "新增") : null,
+            r.source === "approval" ? h("span", { className: "dsw-tag dsw-tag--w" }, "审批") : null,
+            r.source === "session" ? h("span", { className: "dsw-tag" }, "会话边界") : null,
             r.overridden ? h("span", { className: "dsw-tag" }, "已改模式") : null,
           ),
           h("div", { className: "dsw-rp", title: r.path }, r.path),
@@ -291,16 +328,21 @@ window.__ModuleLoader__.load({
       const {
         active, rows, busy, busyPath, error, note,
         addOpen, addPath, addBusy, addError, style,
-        onGrant, onReapprove, onSetMode, onRemove, onClose, onToggleInherit, inheritBusy,
+        onGrant, onReapprove, onSetMode, onRemove, onRevokeGrant, onClose, onToggleInherit, inheritBusy,
         onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick,
       } = props || {};
       const workspaceId = active?.workspaceId ?? null;
+      const unregistered = active?.unregistered === true;
       const missingCount = (active?.missing ?? []).length;
       const rwCount = (active?.expected ?? []).length + (active?.extra ?? []).length;
 
       let desc = null;
-      if (workspaceId === null) desc = "当前会话的 cwd 不在任何已登记工作区内。";
-      else if (missingCount > 0) desc = `会话已恢复，授权不继承：\u5df2\u91cd\u5efa ${Math.max(0, rwCount - missingCount)} 个根，\u8fd8\u6709 ${missingCount} 个 lost 需重新批准。`;
+      if (workspaceId === null) {
+        // v0.6.1：会话有真实边界时不能只说「未登记」——越界审批根就在这儿生效。
+        desc = unregistered
+          ? "当前会话的 cwd 未登记为工作区，按会话实时边界显示（主边界收不掉，审批根可收回）。"
+          : "当前会话的 cwd 不在任何已登记工作区内。";
+      } else if (missingCount > 0) desc = `会话已恢复，授权不继承：\u5df2\u91cd\u5efa ${Math.max(0, rwCount - missingCount)} 个根，\u8fd8\u6709 ${missingCount} 个 lost 需重新批准。`;
       else desc = "写边界生效中。W 授予本会话可写，R 撤销为只读（磁盘权限不变）。";
 
       // 底栏只留「添加」与「完成」：不再有一键全撤的「关闭工作区」（逐根移除即可），
@@ -340,17 +382,19 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dsw-pop-body" },
-          workspaceId === null
-            ? h(
+          (rows ?? []).length > 0
+            ? (rows ?? []).map((row) =>
+                h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant }),
+              )
+            : h(
                 "div",
                 { className: "dsw-empty" },
-                "在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后，会话 cwd 命中即自动识别。",
-              )
-            : (rows ?? []).length === 0
-              ? h("div", { className: "dsw-empty" }, "该工作区没有登记任何根目录。")
-              : (rows ?? []).map((row) =>
-                  h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove, onRemove }),
-                ),
+                unregistered
+                  ? "会话边界来自 cwd，无需登记；想让它变成可管理的工作区，写进 ~/.dsh/workspaces/workspaces.yaml。"
+                  : workspaceId === null
+                    ? "在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后，会话 cwd 命中即自动识别。"
+                    : "该工作区没有登记任何根目录。",
+              ),
           error ? h("div", { className: "dsw-empty" }, error) : null,
         ),
         addOpen
@@ -493,7 +537,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.5.2";
+    const CLIENT_VERSION = "0.6.1";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
@@ -600,6 +644,24 @@ window.__ModuleLoader__.load({
         await load();
       } catch (e) {
         patch({ error: `移除失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busy: false, busyPath: null });
+      }
+    }
+
+    /**
+     * 收回越界审批得来的额外根（v0.6.1）：撤销的是宿主 sandboxPolicy 登记，不动磁盘与注册表。
+     * 为什么单独一个动作：它既不是覆盖层条目（不能走「移除」），也不该走 W/R（那会写覆盖层）。
+     */
+    async function revokeGrant(path) {
+      patch({ busy: true, busyPath: path, error: "" });
+      try {
+        const data = await postJson("/api/dsh-workspaces/revoke-grant", { path });
+        if (data?.ok === false) patch({ error: data?.error ?? "收回失败" });
+        else flashNote(`已收回：${baseName(path)}`);
+        await load();
+      } catch (e) {
+        patch({ error: `收回失败：${e?.message ?? e}` });
       } finally {
         patch({ busy: false, busyPath: null });
       }
@@ -818,6 +880,7 @@ window.__ModuleLoader__.load({
           onReapprove: (path) => grant(path),
           onSetMode: (path, mode) => setMode(path, mode),
           onRemove: (path) => removeRoot(path),
+          onRevokeGrant: (path) => revokeGrant(path),
           onToggleInherit: () => toggleInherit(),
           inheritBusy: state.busyInherit === true,
           onPick: () => pickAndAdd(),
