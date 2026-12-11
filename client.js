@@ -129,31 +129,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 根清单行：rw（expected）+ ro（readonly），逐根标出主根 / lost / 目录存在性。
+     * 根清单行（v0.3）：直接消费 active.roots（{path, mode, source, overridden, exists, granted, lost}）。
+     * 根是一等实体：W/R 只切 mode，行不因撤销而消失。兼容旧字段（expected/readonly/extra）作降级。
      * name 取路径末段（原型行首显示的是短名，路径走等宽小字）。
      */
     function rootRows(active) {
       const cwd = stripTrailingSep(active?.cwd);
-      const expected = (active?.expected ?? []).map((r) => ({
-        path: stripTrailingSep(r?.path),
-        mode: "rw",
-        exists: r?.exists !== false,
-      }));
-      const readonly = (active?.readonly ?? []).map((r) => ({
-        path: stripTrailingSep(r?.path),
-        mode: "ro",
-        exists: r?.exists !== false,
-      }));
-      // 手动添加的根（source=manual）：本会话级授权，不属于注册表声明，但可选 W/R 撤销。
-      const manual = (active?.extra ?? []).map((r) => ({
-        path: stripTrailingSep(r?.path),
-        mode: "rw",
-        source: r?.source ?? "manual",
-        exists: r?.exists !== false,
-      }));
-      const all = [...expected.map((r) => ({ ...r, source: "registry" })), ...readonly.map((r) => ({ ...r, source: "registry" })), ...manual].filter(
-        (r) => r.path !== "",
-      );
+      const list = Array.isArray(active?.roots)
+        ? active.roots.map((r) => ({
+            path: stripTrailingSep(r?.path),
+            mode: r?.mode === "ro" ? "ro" : "rw",
+            exists: r?.exists !== false,
+            source: r?.source === "manual" ? "manual" : "registry",
+            overridden: r?.overridden === true,
+            granted: r?.granted !== false,
+            lost: r?.lost === true,
+          }))
+        : [
+            ...(active?.expected ?? []).map((r) => ({ path: stripTrailingSep(r?.path), mode: "rw", exists: r?.exists !== false, source: "registry", overridden: false, granted: true, lost: (active?.missing ?? []).some((m) => stripTrailingSep(m) === stripTrailingSep(r?.path)) })),
+            ...(active?.readonly ?? []).map((r) => ({ path: stripTrailingSep(r?.path), mode: "ro", exists: r?.exists !== false, source: "registry", overridden: false, granted: true, lost: false })),
+            ...(active?.extra ?? []).map((r) => ({ path: stripTrailingSep(r?.path), mode: "rw", exists: r?.exists !== false, source: "manual", overridden: false, granted: true, lost: false })),
+          ];
+      const all = list.filter((r) => r.path !== "");
 
       let mainPath = null;
       let best = -1;
@@ -163,15 +160,15 @@ window.__ModuleLoader__.load({
           best = r.path.length;
         }
       }
-      const missing = new Set((active?.missing ?? []).map((p) => stripTrailingSep(p)).filter(Boolean));
       return all.map((r) => ({
         path: r.path,
         name: baseName(r.path),
         mode: r.mode,
         exists: r.exists,
-        source: r.source ?? "registry",
+        source: r.source,
+        overridden: r.overridden,
         main: r.path === mainPath,
-        lost: r.mode === "rw" && missing.has(r.path),
+        lost: r.mode === "rw" && (r.lost === true || r.granted === false),
         icon: r.path === mainPath ? "⌂" : r.mode === "rw" ? "✎" : "◻",
       }));
     }
@@ -196,19 +193,18 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 根行。W/R 只出现在「真的能切」的根上：
-     *   - 主根（会话 cwd 命中的根）：写权限来自会话沙箱边界，插件按根撤销无效 → 只说文字「不可撤销」；
-     *   - 注册表只读根：注册表已声明为只读，没有可撤销的执行面 → 只说文字；
-     *   - 其余 rw 根（含手动添加）：W=授予可写 / R=撤销（切只读），真机可点。
+     * 根行（v0.3）。根是 {path, mode} 一等实体，W/R 只是切 mode（写覆盖层，持久化）：
+     *   - 主根：写权限来自会话 cwd 沙箱边界，插件按根撤销无效 → 只显示文字「不可撤销」，但主根若是新增根可移除；
+     *   - 其余根（声明根 / 新增根，rw 或 ro）：W=切可写并授予，R=切只读并撤销，两种状态都保留行；
+     *   - 新增根（source=manual）额外给「移除」（删覆盖层条目，行消失）；声明根不可移除。
      * lost 行优先给「重新批准」。
      */
     function RootRowView(props) {
       const { row, busy, busyPath, onSetMode, onReapprove, onRemove } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
-      const canToggle = r.main !== true && r.mode === "rw";
-      // 只有本会话手动加的根能「移除」：声明根来自注册表，删 grant 等于 R，没有移除语义。
-      const removable = r.source === "manual" && r.main !== true;
+      const canToggle = r.main !== true;
+      const removable = r.source === "manual";
 
       let action = null;
       if (r.lost && r.main !== true) {
@@ -220,16 +216,16 @@ window.__ModuleLoader__.load({
       } else if (canToggle) {
         action = h(
           "div",
-          { className: "dsw-seg", role: "group", "aria-label": "写权限" },
+          { className: "dsw-seg", role: "group", "aria-label": "读写模式" },
           h(
             "button",
             {
               type: "button",
-              className: "dsw-on",
+              className: r.mode === "rw" ? "dsw-on" : "",
               disabled: rowBusy,
-              title: "可写：已授予，点击重新确认",
-              "aria-pressed": "true",
-              onClick: () => onSetMode?.(r.path, "rw"),
+              title: "可写：授予本会话写权限（写覆盖层，持久化）",
+              "aria-pressed": r.mode === "rw" ? "true" : "false",
+              onClick: () => (r.mode === "rw" ? onSetMode?.(r.path, "rw") : onSetMode?.(r.path, "rw")),
             },
             "W",
           ),
@@ -237,9 +233,10 @@ window.__ModuleLoader__.load({
             "button",
             {
               type: "button",
+              className: r.mode === "ro" ? "dsw-on" : "",
               disabled: rowBusy,
-              title: "只读：撤销本会话对该根的写入授权",
-              "aria-pressed": "false",
+              title: "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
+              "aria-pressed": r.mode === "ro" ? "true" : "false",
               onClick: () => onSetMode?.(r.path, "ro"),
             },
             "R",
@@ -247,11 +244,11 @@ window.__ModuleLoader__.load({
         );
       }
 
-      // 移除 = 撤销本会话对该根的授予（不碰磁盘、不碰注册表），行随之消失。
+      // 移除（v0.3）：只对新增根（覆盖层条目）出现；删的是根登记，不是磁盘目录。
       const removeBtn = removable
         ? h(
             "button",
-            { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "移除该根：撤销本会话授权（磁盘与注册表不变）", onClick: () => onRemove?.(r.path) },
+            { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "移除该根：删除覆盖层登记（磁盘与注册表不变）", onClick: () => onRemove?.(r.path) },
             "移除",
           )
         : null;
@@ -268,7 +265,8 @@ window.__ModuleLoader__.load({
             { className: "dsw-rn" },
             h("span", null, r.name),
             r.main ? h("span", { className: "dsw-tag dsw-tag--root" }, "主根") : null,
-            r.source === "manual" && r.main !== true ? h("span", { className: "dsw-tag dsw-tag--w" }, "手动批准") : null,
+            r.source === "manual" ? h("span", { className: "dsw-tag dsw-tag--w" }, "新增") : null,
+            r.overridden ? h("span", { className: "dsw-tag" }, "已改模式") : null,
           ),
           h("div", { className: "dsw-rp", title: r.path }, r.path),
         ),
@@ -351,7 +349,7 @@ window.__ModuleLoader__.load({
             : (rows ?? []).length === 0
               ? h("div", { className: "dsw-empty" }, "该工作区没有登记任何根目录。")
               : (rows ?? []).map((row) =>
-                  h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove }),
+                  h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove, onRemove }),
                 ),
           error ? h("div", { className: "dsw-empty" }, error) : null,
         ),
@@ -386,7 +384,7 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "dsw-pop-hint" },
-            missingCount > 0 ? "lost 根不会静默变可用，需重新批准" : "主根由会话边界决定 · 其余根可点 W/R 切换",
+            missingCount > 0 ? "lost 根不会静默变可用，需重新批准" : "主根由会话边界决定 · W/R 切换会持久化，行不会消失",
           ),
           h("div", { className: "dsw-pop-acts" }, buttons),
         ),
@@ -517,7 +515,37 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 撤销单根本会话授权（= 切成只读）。 */
+    /** 切根的读写模式（v0.3：写覆盖层，持久化）。 */
+    async function setMode(path, mode) {
+      patch({ busy: true, busyPath: path, error: "" });
+      try {
+        const data = await postJson("/api/dsh-workspaces/setmode", { path, mode: mode === "ro" ? "ro" : "rw" });
+        if (data?.ok === false) patch({ error: data?.error ?? "切换失败" });
+        else flashNote(`${data?.changed === false ? "已是" : "已切换为"}${mode === "ro" ? "只读" : "可写"}：${baseName(path)}`);
+        await load();
+      } catch (e) {
+        patch({ error: `切换失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busy: false, busyPath: null });
+      }
+    }
+
+    /** 移除新增根（删覆盖层登记 + 撤销授予）。 */
+    async function removeRoot(path) {
+      patch({ busy: true, busyPath: path, error: "" });
+      try {
+        const data = await postJson("/api/dsh-workspaces/remove", { path });
+        if (data?.ok === false) patch({ error: data?.error ?? "移除失败" });
+        else flashNote(`已移除：${baseName(path)}`);
+        await load();
+      } catch (e) {
+        patch({ error: `移除失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busy: false, busyPath: null });
+      }
+    }
+
+    /** 撤销单根本会话授权（= 切成只读，兼容旧调用）。 */
     async function revoke(path) {
       patch({ busy: true, busyPath: path, error: "" });
       try {
@@ -705,8 +733,8 @@ window.__ModuleLoader__.load({
           style: positionPop(state.anchor, vp),
           onGrant: () => grant(null),
           onReapprove: (path) => grant(path),
-          onSetMode: (path, mode) => (mode === "rw" ? grant(path) : revoke(path)),
-          onRemove: (path) => revoke(path),
+          onSetMode: (path, mode) => setMode(path, mode),
+          onRemove: (path) => removeRoot(path),
           onPick: () => pickAndAdd(),
           canPick: env.canPick === true,
           onClose: () => patch({ open: false, addOpen: false, addPath: "", addError: "" }),

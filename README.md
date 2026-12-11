@@ -2,7 +2,7 @@
 
 把「一个会话 = 一个工作目录」升级为 **一个会话 = 一个多根工作区**：在不改 DSH 源码的前提下，用插件把工作区里声明的多个根目录，按需注册为**当前会话**的可写根。
 
-> 当前版本 **v0.2.0 = P1 自动授予 + 胶囊/抽屉**：新会话按其 cwd 自动授予所属工作区的 RW 根；`ws_workspace` 工具可查/授/撤；标题旁胶囊 + 工作区抽屉（client 半区）。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
+> 当前版本 **v0.3.0 = 根升为一等实体**：会话内可新增根（持久化到覆盖层）、`W`/`R` 只切模式不删行、新增根与注册表声明根同等参与匹配与自动授予；标题栏胶囊 + popover（client 半区）。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
 
 ## 为什么
 
@@ -17,13 +17,14 @@ index.js             Host 装配：自动授予 + ws_workspace 工具 + 路由 +
 client.js            Client 半区：标题旁工作区胶囊 + 工作区抽屉（A3 形态，plain JS 无构建）
 probe/index.js       P0 探针模块：ws_probe 工具（status / inspect / grant / revoke），由 index.js 在闸门开启时装配
 lib/manifest.js      注册表解析与校验（~/.dsh/workspaces/workspaces.yaml）
+lib/roots.js         覆盖层（~/.dsh/workspaces/manual-roots.yaml）：新增根 + mode 覆写，原子读写与合并
 lib/grants.js        GrantLedger：会话级授权台账（记录 + diff），不写盘
 lib/active.js        「当前活跃工作区」解析 + active 块（最长前缀匹配 / expected / missing / lost）
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
-lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,revoke}（契约见 docs/P1-CONTRACT.md）
+lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove}（契约见 docs/P1-CONTRACT.md）
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
 cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）
-tests/               node:test 单测（38 项，零外部依赖）
+tests/               node:test 单测（51 项，零外部依赖）
 docs/                DESIGN（接缝与决策）· P0-RESULTS（实测结论）· P1-CONTRACT（host↔client 契约）
 ```
 
@@ -79,6 +80,10 @@ ws_probe(action="revoke", path="/abs/path")   # 撤销
 
 探针未开闸时零副作用：不注册工具、不写盘。
 
+### 新增根（v0.3）
+
+popover 里「添加目录」= 校验目录存在 → 对当前会话授予可写 → 写入覆盖层（幂等，重复添加不重复写）。等价 HTTP：`POST /api/dsh-workspaces/add {path}`；切模式 `POST /setmode {path, mode}`；移除 `POST /remove {path}`。模型侧暂无新增动作（保持 3 动作，避免工具面膨胀）。
+
 ### 注册表格式
 
 `~/.dsh/workspaces/workspaces.yaml`（缺失时按空表处理）：
@@ -111,24 +116,38 @@ workspaces:
 
 完整步骤、预期观察与记录模板见 [docs/P0-PROBE-RUNBOOK.md](docs/P0-PROBE-RUNBOOK.md)。
 
-## 已知限制（v0.1 诚实清单）
+## 根模型（v0.3）
 
-- **无 UI**：胶囊/抽屉是 v0.2 的 client 半区，本版没有 `client/` 目录，也没有 `dsh.client` 声明。
-- **不自动授予**：`ws_status` 只读；授予必须显式走探针。
-- **授权不写盘**：台账在内存里，进程结束即失（这是探测项，不是 bug）。
+一个工作区的根 = 注册表声明根 ∪ 覆盖层新增根，按 `path` 去重后**同一优先级**参与最长前缀匹配与自动授予。
+
+| 根类型 | `source` | 可切 `W`/`R` | 可移除 | 说明 |
+|---|---|---|---|---|
+| 主根（= 会话 cwd 的根） | `registry` | ✗ | 仅当它本身是新增根 | 写权限来自会话 cwd 的沙箱边界，插件按根撤销无效 → 只显示「不可撤销」 |
+| 声明根 | `registry` | ✓ | ✗ | 来自 `workspaces.yaml`，切只读即撤销，行保留 |
+| 新增根 | `manual` | ✓ | ✓ | 会话内「添加目录」产生，落 `manual-roots.yaml` |
+
+`W` = 切 `rw` 并授予；`R` = 切 `ro` 并撤销 —— 两者都**只改行内模式，不删行**。只有「移除」才删覆盖层条目。
+
+## 已知限制（诚实清单）
+
 - **Windows**：据宿主实现，`registerWritableRoot` 只对 file tools 生效，shell 不受约束；跨平台行为待实测。
+- **主根不可撤销**：见上表；「额外」授予只影响台账。
+- **新增根不清理磁盘**：「移除」只删登记，不删目录，也不会删覆盖层之外的任何东西。
+- **客户端 UI 未经真机全链路验证**：`npm run test:client` 是假 React 结构冒烟（槽位/token/文案/定位），真实 GUI 内的点击流仍需人工过一遍。
 - 安装路径（profile bundles 注册）尚未端到端验证，见安装一节注记。
 
 ## 测试
 
 ```bash
-npm test          # node --test "tests/*.test.js"，29 项，零依赖
+npm test          # node --test "tests/*.test.js"，51 项，零依赖
+npm run test:client   # client 半区结构冒烟（假 React，5 组断言）
+npm run check     # node --check 五个入口文件
 ```
 
-覆盖：注册表校验与路径展开、授权台账 diff、探针四动作与渲染、插件注册面（`name/inject/apply`）。
+覆盖：注册表与覆盖层归一化/合并/原子读写、路径展开与安全拦截、授权台账 diff、active 块（roots/lost/最长前缀）、探针四动作、八条路由（含 add/setmode/remove 全链路）、插件注册面、client 槽位与文案。
 
-## 下一步（v0.2）
+## 下一步（v0.4 候选）
 
-1. P0 结论回填 → 定授予策略（何时授、授什么、如何提示 `lost`）；
-2. client 半区：标题胶囊 + 抽屉（A3 形态），读 `/api/dsh-workspaces/*`；
+1. 真机验证 client 半区点击流（添加目录 / `W`/`R` / 移除 / 重授），把实测差异回写 README；
+2. 覆盖层支持跨工作区移动根、以及「声明根永久改 mode」（需改注册表而非覆盖层）；
 3. 复用原生审批卡做越界拦截提示，不自建弹窗。

@@ -40,7 +40,7 @@ function fakeCtx({ services = {}, declared = new Set() } = {}) {
   return ctx;
 }
 
-test("主插件 apply：注册 ws_status 工具 + 6 条路由 + agent/created 监听（闸门关）", () => {
+test("主插件 apply：注册 ws_status 工具 + 8 条路由 + agent/created 监听（闸门关）", () => {
   const previous = process.env.DSH_WORKSPACES_PROBE;
   const previousGate = process.env.DSH_WORKSPACES_GATE;
   // 闸门文件在开发机上可能真实存在（~/.dsh/workspaces/probe.on）→ 显式指向不存在的路径，
@@ -57,10 +57,12 @@ test("主插件 apply：注册 ws_status 工具 + 6 条路由 + agent/created �
     "/api/dsh-workspaces/grant",
     "/api/dsh-workspaces/add",
     "/api/dsh-workspaces/revoke",
+    "/api/dsh-workspaces/setmode",
+    "/api/dsh-workspaces/remove",
   ]);
   assert.ok(ctx.registered.routes.every((r) => r.requestBody === "buffered"), "路由必须声明 requestBody");
   assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [
-    ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"], ["POST"],
+    ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"],
   ]);
   assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created"]);
   assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
@@ -92,7 +94,7 @@ test("主插件 ws_status 别名：注册表缺失时仍返回结构化结果，
   assert.ok(Array.isArray(value.grants));
   assert.ok(value.active !== undefined, "必须带 active 块（抽屉数据源）");
   const blocks = tool.output.render({}, value);
-  assert.match(blocks[0].text, /dsh-workspaces v0\.2/);
+  assert.match(blocks[0].text, /dsh-workspaces v0\.3/);
 });
 
 test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予 rw 根", async () => {
@@ -109,6 +111,7 @@ test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予
     `version: 1\nworkspaces:\n  - id: demo\n    name: 演示\n    roots:\n      - path: ${rootA}\n        mode: rw\n`,
   );
   process.env.DSH_WORKSPACES_REGISTRY = registryFile;
+  process.env.DSH_WORKSPACES_MANUAL = path.join(dir, "manual.yaml");
 
   const calls = [];
   const session = { header: { id: "s-1", cwd: rootA } };

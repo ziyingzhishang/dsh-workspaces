@@ -185,7 +185,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   }
   const markers = [
     "生态设计项目", "work: eco", "授权不继承", "主根", "不可撤销", "目录不存在", "lost", "重新批准",
-    "手动批准", "收起输入", "路径无效", "已授予可写", "全部重新批准", "移除", "/a", "/b", "/r", "/m",
+    "新增", "收起输入", "路径无效", "已授予可写", "全部重新批准", "移除", "/a", "/b", "/r", "/m",
   ];
   const missing = markers.filter((m) => !renderedText.includes(m));
   const hasRow = cls.filter((c) => c.includes("dsw-rrow")).length === 4;
@@ -224,7 +224,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const manualCls = collectClasses(manualTree);
   const manualText = flattenText(manualTree).join("");
   const manualOk =
-    manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R") && manualText.includes("手动批准");
+    manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R") && manualText.includes("新增");
   // 手动根额外给「移除」；主根/声明根不给。
   const manualRemoveOk = manualText.includes("移除") && manualCls.some((c) => c.includes("dsw-linkbtn--danger"));
   const declaredRow = rows.find((r) => r.path === "/r");

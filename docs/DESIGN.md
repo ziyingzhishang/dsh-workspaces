@@ -36,14 +36,17 @@ workspaces.yaml ──► lib/manifest.js ──► (工作区 / 根 / 校验错
 4. **「能否写入」只认原生工具的证据。** 插件内直接 `fs.writeFile` 会绕过工具层沙箱，不能证明授权生效；探针只登记授权，写测试必须由模型用原生 write/bash 走一遍（runbook 第 4 步）。
 5. **路由只读、且必须 `requestBody: "buffered"`。** 缺这个字段分发层直接 400（agent-bridge 的既有效训）。鉴权靠 dsh-web 签名 Cookie，裸 curl 验证不了，只能从 GUI 内调。
 6. **坏数据不连坐。** 注册表里单个根写错只丢该根并记 `errors`，不会让整张表失败——工作区的存在性比单根的合法性更重要。
+7. **根是一等实体，覆盖层而不是改写注册表（v0.3）。** 会话内新增根写 `~/.dsh/workspaces/manual-roots.yaml`，与声明根合并后同一优先级参与匹配；`W`/`R` 只改 `mode` 并授予/撤销，删行只由 `remove` 完成。理由：注册表是用户手写配置（不该被插件回写），而「去声明一个根」的摩擦远高于会话内临时添加；合并而非分层，避免出现「同 path 两条根谁优先」的歧义。
+8. **主根不提供 `W`/`R`。** 会话 cwd 的写权限来自沙箱边界（session cwd 本身即 workspace-write 根），插件撤销它无效——给出按钮就是撒谎。UI 上以「不可撤销」文字明示。
 
 ## 版本规划
 
 | 版本 | 内容 | 依赖 |
 |---|---|---|
 | v0.1（已交付） | host 骨架：注册表、`ws_status`、只读路由、P0 探针 | — |
-| v0.2（当前） | 会话级自动授予 + `ws_workspace`（status/grant/revoke）+ grant/revoke 路由 + client 半区（标题胶囊 + 抽屉，A3 形态） | P0 结论 ✅ |
-| v0.3（next） | 工作区切换（多工作区并存时不猜）、根级 RW/RO 校验（ro 根误写拦截）、审计面（授予/撤销时间线） | v0.2 |
+| v0.2（已交付） | 会话级自动授予 + `ws_workspace`（status/grant/revoke）+ grant/revoke 路由 + client 半区（标题胶囊 + popover） | P0 结论 ✅ |
+| v0.3（当前） | 根升为一等实体：覆盖层新增根 + `mode` + `W`/`R` 只切模式 + `add/setmode/remove` 路由 + popover 内添加/切换/移除 | v0.2 |
+| v0.4（next） | 工作区切换（多工作区并存时不猜）、ro 根误写拦截（复用原生审批卡）、审计面（授予/撤销时间线） | v0.3 |
 
 ## P0 结论已回填（详见 [P0-RESULTS.md](P0-RESULTS.md)）
 

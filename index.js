@@ -15,6 +15,7 @@
 import { loadRegistry, registryPath } from "./lib/manifest.js";
 import { listGrants, grantRoot, revokeRoot } from "./lib/grants.js";
 import { buildActive, normalizeDir } from "./lib/active.js";
+import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceRoots, upsertRoot, dropRoot, workspaceIdOfRoot } from "./lib/roots.js";
 import { registerRoutes } from "./lib/routes.js";
 import { guardAddPath } from "./lib/safety.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
@@ -46,18 +47,23 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.2`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.3`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
       ? `当前工作区: 未匹配（cwd=${active.cwd ?? "未知"}）`
       : `当前工作区: ${active.workspaceId} · ${active.workspaceName}（${rootCount} 根，匹配方式 ${active.matchedBy}）`,
   );
-  for (const root of active.expected ?? []) {
-    const held = (active.granted ?? []).some((item) => item.path === root.path);
-    lines.push(`  ${held ? "✅" : "⛔"} RW ${root.path}${root.exists ? "" : "（目录不存在）"}${held ? "" : " ← 待授予"}`);
+  const rows = active.roots ?? [
+    ...(active.expected ?? []).map((root) => ({ ...root, mode: "rw", granted: (active.granted ?? []).some((item) => item.path === root.path) })),
+    ...(active.readonly ?? []).map((root) => ({ ...root, mode: "ro", granted: true })),
+  ];
+  for (const root of rows) {
+    const tag = root.mode === "ro" ? "RO" : "RW";
+    const mark = root.mode === "ro" ? "ℹ️" : root.granted ? "✅" : "⛔";
+    const source = root.source === "manual" ? "（新增）" : "";
+    lines.push(`  ${mark} ${tag} ${root.path}${source}${root.exists ? "" : "（目录不存在）"}${root.mode === "rw" && !root.granted ? " ← 待授予" : ""}`);
   }
-  for (const root of active.readonly ?? []) lines.push(`  ℹ️ RO ${root.path}${root.exists ? "" : "（目录不存在）"}`);
   for (const item of active.extra ?? []) lines.push(`  ➕ 额外 ${item.path}（不在注册表内）`);
   const missing = (active.missing ?? []).length;
   lines.push(
@@ -75,11 +81,18 @@ export function apply(ctx) {
   const known = new Map(); // sessionId -> { session, workspaceId }（仅用于诊断，WeakMap 语义在 ledger 里）
   const services = () => ({ sandboxPolicy: readService(ctx, "sandboxPolicy") });
 
-  /** 只读快照：注册表 + 当前会话持有情况 + active 块。 */
-  const snapshot = (session) => {
+  /** 注册表 ∪ 覆盖层（v0.3：根为 {path, mode} 一等实体）。 */
+  const merged = () => {
     const registry = loadRegistry();
+    const manual = readManual();
+    return { registry, manual, workspaces: mergeWorkspaces(registry.workspaces, manual.map) };
+  };
+
+  /** 只读快照：注册表 + 覆盖层 + 当前会话持有情况 + active 块。 */
+  const snapshot = (session) => {
+    const { registry, manual, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
-    const active = buildActive({ workspaces: registry.workspaces, session, granted });
+    const active = buildActive({ workspaces, session, granted });
     const expectedRw = new Set(active.expected.map((root) => root.path));
     const grantedPaths = new Set(granted.map((item) => item.path));
     return {
@@ -87,7 +100,11 @@ export function apply(ctx) {
       registryPath: registry.path,
       registryExists: registry.exists,
       workspaces: registry.workspaces,
-      errors: registry.errors,
+      manualPath: manual.path,
+      manualExists: manual.exists,
+      manualErrors: manual.errors,
+      manualOverlayCount: [...manual.map.values()].reduce((sum, roots) => sum + roots.length, 0),
+      errors: [...registry.errors, ...manual.errors],
       session: session === undefined || session === null ? null : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null },
       grants: granted,
       diff: {
@@ -110,8 +127,8 @@ export function apply(ctx) {
     if (session === undefined || session === null || typeof session !== "object") {
       return { ...empty, failed: [{ path: "", error: "缺少活跃 Session 对象（授予必须绑定会话）" }] };
     }
-    const registry = loadRegistry();
-    const before = buildActive({ workspaces: registry.workspaces, session, granted: listGrants(session) });
+    const { workspaces } = merged();
+    const before = buildActive({ workspaces, session, granted: listGrants(session) });
     if (before.workspaceId === null) return { ...empty, active: before };
 
     const only = typeof options.only === "string" && options.only.trim() !== "" ? normalizeDir(options.only) : null;
@@ -127,15 +144,94 @@ export function apply(ctx) {
       if (result.ok) granted.push({ path: result.path, ...(result.duplicate ? { duplicate: true } : {}) });
       else failed.push({ path: result.path, error: result.error ?? "未知原因" });
     }
-    const after = buildActive({ workspaces: registry.workspaces, session, granted: listGrants(session) });
+    const after = buildActive({ workspaces, session, granted: listGrants(session) });
     return { granted, failed, active: after };
   };
 
-  const revoke = (session, path) => {
+  /** v0.3：撤销 = 切换为只读（根行保留，覆盖层持久化 mode=ro）。 */
+  const revoke = (session, path) => setMode(session, path, "ro");
+
+  /** 解析某个根属于哪个工作区（合并后最长前缀优先）；workspace 取注册表原始对象，供合并覆盖层。 */
+  const locate = (path) => {
+    const { registry, manual, workspaces } = merged();
+    const id = workspaceIdOfRoot(workspaces, manual.map, path);
+    const workspace = id === null ? null : registry.workspaces.find((item) => item.id === id) ?? null;
+    return { id, workspace, manual };
+  };
+
+  /**
+   * 切换根的读写模式（写覆盖层，持久化）。
+   * @param {object} session
+   * @param {string} path
+   * @param {"rw"|"ro"} mode
+   */
+  const setMode = (session, path, mode) => {
+    const target = normalizeDir(path);
+    const nextMode = mode === "ro" ? "ro" : "rw";
+    if (target === "") return { ok: false, path: target, error: "缺少 path" };
+    if (mode !== "rw" && mode !== "ro") return { ok: false, path: target, error: `mode 只能是 rw/ro（收到 ${mode}）` };
+    const { id, workspace, manual } = locate(target);
+    if (id === null || workspace === null) return { ok: false, path: target, error: "该路径不属于任何工作区根，无法切换模式" };
+    const before = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []);
+    const root = before.find((item) => item.path === target);
+    if (root === undefined) return { ok: false, path: target, error: "该路径不是当前工作区的根（先添加，再切换模式）" };
+    if (root.source === "registry" && root.mode === nextMode && !root.overridden) {
+      // 仍是覆盖层没有覆盖过的声明根且模式相同：无需写盘，但 rw 需要确保已授予。
+      const granted = nextMode === "rw" ? grantRoot(services(), session, target, { label: workspace.name, source: "manual" }) : { ok: true };
+      return {
+        ok: granted.ok === true,
+        path: target,
+        mode: nextMode,
+        changed: false,
+        error: granted.ok === true ? null : (granted.error ?? "授予失败"),
+        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+      };
+    }
+    if (root.mode === nextMode) {
+      return {
+        ok: true,
+        path: target,
+        mode: nextMode,
+        changed: false,
+        error: null,
+        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+      };
+    }
+
+    const written = writeManual({ version: manual.version ?? 1, map: upsertRoot(manual.map, id, target, nextMode) });
+    if (!written.ok) return { ok: false, path: target, error: written.error };
+    const applied = nextMode === "rw" ? grantRoot(services(), session, target, { label: workspace.name, source: "manual" }) : revokeRoot(session, target, "manual");
+    if (applied.ok !== true) {
+      // 执行面失败 → 覆盖层回滚，保持账本与根集合一致。
+      writeManual({ version: manual.version ?? 1, map: manual.map });
+      return { ok: false, path: target, error: applied.error ?? "授予/撤销失败（已回滚覆盖层）" };
+    }
+    return {
+      ok: true,
+      path: target,
+      mode: nextMode,
+      changed: true,
+      error: null,
+      active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
+    };
+  };
+
+  /** 移除一个根（仅覆盖层新增根）：删覆盖层条目 + 撤销授予；声明根不可移除。 */
+  const removeRoot = (session, path) => {
     const target = normalizeDir(path);
     if (target === "") return { ok: false, path: target, error: "缺少 path" };
-    const result = revokeRoot(session, target, "manual");
-    return { ...result, active: buildActive({ workspaces: loadRegistry().workspaces, session, granted: listGrants(session) }) };
+    const { id, workspace, manual } = locate(target);
+    if (id === null || workspace === null) return { ok: false, path: target, error: "该路径不属于任何工作区根" };
+    const mergedRoots = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []);
+    const root = mergedRoots.find((item) => item.path === target);
+    if (root === undefined) return { ok: false, path: target, error: "该路径不是当前工作区的根" };
+    if (root.source !== "manual") {
+      return { ok: false, path: target, error: "这是注册表声明的根，不能移除；可切换为只读（R）" };
+    }
+    const written = writeManual({ version: manual.version ?? 1, map: dropRoot(manual.map, id, target) });
+    if (!written.ok) return { ok: false, path: target, error: written.error };
+    revokeRoot(session, target, "manual");
+    return { ok: true, path: target, removed: true, error: null, active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }) };
   };
 
   /**
@@ -146,12 +242,33 @@ export function apply(ctx) {
     const guard = guardAddPath(inputPath);
     if (!guard.ok) return { ok: false, path: "", error: guard.error };
     try {
-      const result = grantRoot(services(), session, guard.path, { label: "手动批准", source: "manual" });
+      // 新增根的归属 = 当前活跃工作区（按会话 cwd 解析），而不是路径本身（它还不是任何根）。
+      const { workspaces, manual } = merged();
+      const active = buildActive({ workspaces, session, granted: listGrants(session) });
+      const id = active.workspaceId;
+      const workspace = id === null ? null : workspaces.find((item) => item.id === id) ?? null;
+      if (id === null || workspace === null) {
+        return { ok: false, path: guard.path, error: "当前不在任何已登记工作区内，无法确定把这个目录加到哪个工作区" };
+      }
+      const existing = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []).find((item) => item.path === guard.path);
+      if (existing !== undefined) {
+        // 已是该工作区的根：等价于「切到读写」，不重复登记。
+        const switched = setMode(session, guard.path, "rw");
+        return { ...switched, duplicate: true };
+      }
+      const written = writeManual({ version: manual.version ?? 1, map: upsertRoot(manual.map, id, guard.path, "rw") });
+      if (!written.ok) return { ok: false, path: guard.path, error: written.error };
+      const result = grantRoot(services(), session, guard.path, { label: workspace.name, source: "manual" });
+      if (result.ok !== true) {
+        writeManual({ version: manual.version ?? 1, map: manual.map }); // 回滚
+        return { ok: false, path: guard.path, error: result.error ?? "授予失败（已回滚覆盖层）" };
+      }
       return {
-        ok: result.ok === true,
+        ok: true,
         path: guard.path,
-        error: result.ok === true ? null : (result.error ?? "授予失败"),
-        active: buildActive({ workspaces: loadRegistry().workspaces, session, granted: listGrants(session) }),
+        workspaceId: id,
+        error: null,
+        active: buildActive({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
       };
     } catch (error) {
       return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
@@ -206,12 +323,13 @@ export function apply(ctx) {
     name: "ws_workspace",
     description:
       "工作区与可写根管理。action=status 读取当前工作区、各根与授予状态；action=grant 把当前工作区的 rw 根授予本会话（= 重新授予 / 修复 lost）；" +
-      "action=revoke 撤销某个根（需 path）。授予只对本会话生效，resume 与子 agent 需重新授予。",
+      "action=setmode 切换某个根的读写模式（需 path + mode=rw|ro，写覆盖层持久化）；action=remove 移除覆盖层新增的根（需 path）；action=revoke 等价 setmode(path, ro)。授予只对本会话生效，resume 与子 agent 需重新授予。",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["status", "grant", "revoke"], description: "缺省 status" },
-        path: { type: "string", description: "action=revoke 时必填：要撤销的绝对路径" },
+        action: { type: "string", enum: ["status", "grant", "revoke", "setmode", "remove"], description: "缺省 status" },
+        path: { type: "string", description: "action=revoke/setmode/remove 时必填：目标绝对路径" },
+        mode: { type: "string", enum: ["rw", "ro"], description: "action=setmode 时必填" },
       },
     },
     output: toolOutput,
@@ -223,9 +341,13 @@ export function apply(ctx) {
           const result = ensureFor(session, { source: "tool" });
           return { ...snapshot(session), action, granted: result.granted, failed: result.failed };
         }
-        if (action === "revoke") {
-          const result = revoke(session, args?.path);
-          return { ...snapshot(session), action, revoked: { ok: result.ok, path: result.path, error: result.error ?? null } };
+        if (action === "revoke" || action === "setmode") {
+          const result = setMode(session, args?.path, action === "revoke" ? "ro" : args?.mode);
+          return { ...snapshot(session), action, mode: { ok: result.ok, path: result.path, mode: result.mode ?? null, changed: result.changed === true, error: result.error ?? null } };
+        }
+        if (action === "remove") {
+          const result = removeRoot(session, args?.path);
+          return { ...snapshot(session), action, removed: { ok: result.ok, path: result.path, error: result.error ?? null } };
         }
         return { ...snapshot(session), action: "status" };
       } catch (error) {
@@ -249,6 +371,8 @@ export function apply(ctx) {
     ensureFor,
     revoke,
     addManual,
+    setMode,
+    removeRoot,
     resolveSession,
   });
 

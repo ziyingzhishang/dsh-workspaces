@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.2：会话级自动授予 + 标题旁胶囊 / 工作区抽屉（client 半区）。",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.3：根升为一等实体（overlay 持久化新增根 + mode + W/R 只切模式不删行 + 与声明根统一优先级）。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",
@@ -12,7 +12,8 @@
     "./lib/grants": "./lib/grants.js",
     "./lib/probe": "./lib/probe.js",
     "./lib/routes": "./lib/routes.js",
-    "./client": "./client.js"
+    "./client": "./client.js",
+    "./lib/roots": "./lib/roots.js"
   },
   "files": [
     "index.js",
