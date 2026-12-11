@@ -2,7 +2,7 @@
 
 把「一个会话 = 一个工作目录」升级为 **一个会话 = 一个多根工作区**：在不改 DSH 源码的前提下，用插件把工作区里声明的多个根目录，按需注册为**当前会话**的可写根。
 
-> 当前版本 **v0.5.0 = 会话级解析**：标题栏胶囊按「你正在看的那个会话」解析工作区与 lost 徽标（`/status?session=` + 写路由 `body.sessionId`），切会话即切视图，不再一律读插件绑定的会话。v0.4 的工作区级扇出（一次操作覆盖同区全部 live 会话 + 子代理继承开关）与 v0.3 的根实体模型保持不变。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
+> 当前版本 **v0.5.2 = 会话级解析（含切会话竞态修复）**：标题栏胶囊按「你正在看的那个会话」解析工作区与 lost 徽标（`/status?session=` + 写路由 `body.sessionId`），切会话即切视图，不再一律读插件绑定的会话。v0.5.2 修掉真机上的切会话竞态：目标会话还没 live（实测 26ms）时改用宿主 `sessionQuery` 冷读持久化语料的 `header.cwd` 判定工作区，**不再回落到绑定会话**；确实解析不到时返回 `pending`，由客户端短退避重试。v0.4 的工作区级扇出（一次操作覆盖同区全部 live 会话 + 子代理继承开关）与 v0.3 的根实体模型保持不变。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
 
 ## 为什么
 
@@ -23,6 +23,7 @@ lib/active.js        「当前活跃工作区」解析 + active 块（v0.4 精�
 lib/scope.js         v0.4 扇出：live 会话视图、同区会话判定、子代理继承闸门、按根聚合结果
 lib/settings.js      工作区设置（~/.dsh/workspaces/settings.yaml）：子代理继承开关 + 工作区覆盖，原子写
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
+lib/cold.js          v0.5.2 冷解析索引：sessionQuery → id/cwd（懒加载 + 4s TTL + 单飞）
 lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove,inherit}（9 条；v0.5 起按 ?session= / body.sessionId 解析会话，契约见 docs/P1-CONTRACT.md）
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
 cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）

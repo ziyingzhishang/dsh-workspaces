@@ -20,6 +20,7 @@ import { readSettings, writeSettings, normalizeSettings, toRawSettings, upsertIn
 import { sessionsOfWorkspace, shouldAutoGrant, aggregate } from "./lib/scope.js";
 import { registerRoutes } from "./lib/routes.js";
 import { diag } from "./lib/diag.js";
+import { createColdIndex } from "./lib/cold.js";
 import { guardAddPath } from "./lib/safety.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
@@ -50,7 +51,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.4`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.5.2`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
@@ -205,7 +206,10 @@ export function apply(ctx) {
         errors: settings.errors,
       },
       errors: [...registry.errors, ...manual.errors, ...settings.errors],
-      session: session === undefined || session === null ? null : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null },
+      session:
+        session === undefined || session === null
+          ? null
+          : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null, cold: session.cold === true },
       grants: granted,
       diff: {
         toGrant: active.missing.map((path) => ({ path })),
@@ -463,7 +467,7 @@ export function apply(ctx) {
   /** agent 条目上的键（agents.list() 可能返回 agent 包裹对象，其 id 才是 GUI 会话键）。 */
   const keysOfAgent = (agent) => {
     const session = agent?.session ?? agent;
-    return [...idKeysOf(session), agent?.id, agent?.agentId, agent?.conversationId, agent?.threadId].filter(
+    return [...new Set([...idKeysOf(session), agent?.id, agent?.agentId, agent?.conversationId, agent?.threadId])].filter(
       (key) => typeof key === "string" && key.trim() !== "",
     );
   };
@@ -498,12 +502,47 @@ export function apply(ctx) {
     return undefined;
   };
 
-  const resolveSession = (exec, requestedId) => {
+  // v0.5.2 冷解析：切会话瞬间目标会话可能还没 live（实测竞态 ~26ms），
+  // 用宿主 sessionQuery 冷读持久化语料的 header.cwd 判定工作区，绝不用别的会话顶替。
+  const coldIndex = createColdIndex({ serviceOf: () => readService(ctx, "sessionQuery") });
+
+  /** 按 id 冷查 cwd（异步；查不到返回 undefined）。 */
+  const coldSessionById = async (requestedId) => {
+    const raw = typeof requestedId === "string" ? requestedId.trim() : "";
+    const target = normalizeId(requestedId);
+    const keys = [];
+    if (raw !== "" && raw !== target) keys.push(raw);
+    if (target !== "") keys.push(target);
+    for (const key of keys) {
+      let cwd = null;
+      try {
+        cwd = await coldIndex.cwdOf(key);
+      } catch {
+        cwd = null;
+      }
+      if (typeof cwd === "string" && cwd !== "") {
+        diag("byId-cold", { requested: requestedId, matchedBy: key, cwd, via: "sessionQuery" });
+        // 合成最小会话壳：只提供 header（快照/扇出只依赖 header.cwd 与 header.id）。
+        // cold=true 让客户端知道「授权账本还没就绪」，可短退避重试到 live。
+        return { header: { id: key, cwd }, cold: true };
+      }
+    }
+    return undefined;
+  };
+
+  const resolveSession = async (exec, requestedId) => {
     const fromExec = exec?.agent?.session;
     if (fromExec !== undefined && fromExec !== null) return fromExec;
     const byId = sessionById(requestedId);
     if (byId !== undefined) return byId;
-    return bound?.session;
+    const wanted = typeof requestedId === "string" && requestedId.trim() !== "" ? requestedId.trim() : null;
+    // 旧客户端不带 session 参数 → 仍是绑定会话（向后兼容）。
+    if (wanted === null) return bound?.session;
+    const cold = await coldSessionById(wanted);
+    if (cold !== undefined) return cold;
+    // 目标确实未知（刚建还没落盘）：返回 null，让上层报 pending，绝不回落到别的会话。
+    diag("resolve-miss", { requested: wanted });
+    return null;
   };
 
   /** 设置子代理继承开关（工作区级覆盖；workspaceId=null 时改全局默认）。同步、不抛。 */
@@ -604,7 +643,7 @@ export function apply(ctx) {
     output: toolOutput,
     execute: async (args, exec) => {
       const action = typeof args?.action === "string" ? args.action : "status";
-      const session = resolveSession(exec);
+      const session = await resolveSession(exec);
       try {
         if (action === "grant") {
           const result = ensureFor(session, { source: "tool" });
@@ -641,7 +680,7 @@ export function apply(ctx) {
     description: "只读别名：等价于 ws_workspace(action=status)。读取工作区注册表与当前会话已授予的可写根。",
     parameters: {},
     output: toolOutput,
-    execute: async (_args, exec) => snapshot(resolveSession(exec)),
+    execute: async (_args, exec) => snapshot(await resolveSession(exec)),
   });
 
   /**

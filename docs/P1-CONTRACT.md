@@ -16,17 +16,30 @@
 
 GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只给**字符串 sessionId**；而授权账本按 Session **对象身份**入账。所以：
 
-- `GET /status?session=<sessionId>`：解析该会话的 cwd 出 `active`；省略 = 回落插件绑定的会话；
+- `GET /status?session=<sessionId>`：解析该会话的 cwd 出 `active`；**省略参数**时才用插件绑定的会话（老客户端兼容）；
 - 写路由（`grant/add/revoke/setmode/remove/inherit`）请求体额外接受 `"sessionId": string`，语义同上；
-- 解析顺序：`exec.agent.session` → `agents.list()` 中**多键归一匹配**（`header.id` / `session.id` / `header.agentId` / `header.conversationId` / `header.threadId` / `agent.id` / `agent.agentId`；匹配前剥掉 `session:` / `agent-` 之类类型前缀）→ 宿主 `sessions.get(id)`（历史会话）→ 绑定会话兜底。**未知 id 不报错**，回落绑定会话。
-  - v0.5.1 起因：真机上 GUI 传入的 `sessionId` 与 `session.header.id` 不是同一个键（一个来自 agent 包裹对象），单键匹配一律落空 → 永远回落绑定会话 → 胶囊不跟随切换。多键归一后两者都能命中。
+- 解析顺序（v0.5.2）：
+
+  | 步 | 来源 | 说明 |
+  |---|---|---|
+  | 1 | `exec.agent.session` | 工具调用自带，最权威 |
+  | 2 | `agents.list()` **多键归一匹配** | `header.id` / `session.id` / `header.agentId` / `header.conversationId` / `header.threadId` / `agent.id` / `agent.agentId`；匹配前剥掉 `session:` / `agent-` 之类类型前缀 |
+  | 3 | 宿主 `sessions.get(id)` | live 但未进 agents 列表时 |
+  | 4 | 宿主 `sessionQuery.listSessions()` 冷读 | **v0.5.2**：目标会话还没 live 时从持久化语料取 `header.cwd`，返回合成会话壳（`cold: true`），4s TTL + 单飞缓存 |
+  | 5 | 无 | 带 `session` 参数却解析不到 → 响应顶层 `pending: true`、`session: null`，**不回落绑定会话** |
+
+  - v0.5.1 起因：GUI 传入的 `sessionId` 与 `session.header.id` 不是同一个键，单键匹配落空 → 永远回落绑定会话 → 胶囊不跟随切换。多键归一后两者都能命中。
+  - v0.5.2 起因：多键不是根因。真机 `diag.log` 显示切到会话 B 的那次请求比宿主 `agent/created` 早 **26ms**，`agents.list()` 里根本没有 B，于是回落到绑定会话 A → 读到 A 的工作区/根。现在冷读兜底，且**任何情况下都不拿别的会话顶替**。
+- 响应字段（v0.5.2 新增）：
+  - `session: { id, cwd, cold }`——`cold: true` 表示「按持久化语料解析、授权账本尚未就绪」；
+  - `pending: boolean`——带 `session` 参数但当前无法解析（刚建未落盘）；客户端应短退避重试（200/400/600ms，最多 3 次），而非显示别的会话状态。
 - 客户端诊断参数（v0.5.1，只读、无副作用）：所有请求带 `cv=<客户端版本>` 与 `prop=1|0`（1 = slot 确实传下了 sessionId）。开启 `~/.dsh/workspaces/debug.on` 后，host 把「原始 URL / requested / resolved / 宿主可见会话键」写入 `~/.dsh/workspaces/diag.log`，用于区分「客户端没拿到 id」与「拿到了但解析不到」。
 
 ## 1. 路由
 
 | 方法 | 路径 | 请求体 | 说明 |
 |---|---|---|---|
-| GET | `/api/dsh-workspaces/status` | `?session` | 只读快照，popover 打开时轮询（按 sessionId 解析） |
+| GET | `/api/dsh-workspaces/status` | `?session` | 只读快照，胶囊 5s 轮询 + 切会话即时拉取（按 sessionId 解析，可能 `cold`/`pending`） |
 | GET | `/api/dsh-workspaces/registry` | — | 注册表归一化结果 + 覆盖层（调试/审计） |
 | GET | `/api/dsh-workspaces/path` | — | 会话 cwd、目录预检、家目录展开 |
 | POST | `/api/dsh-workspaces/grant` | `{ "path"?: string }` | 省略 `path` = 授予当前工作区全部 rw 根 |

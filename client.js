@@ -446,16 +446,42 @@ window.__ModuleLoader__.load({
       return store;
     }
 
-    /** 只读快照（返回 active 块；失败 null，不抛）。 */
-    async function fetchStatus() {
+    /** 整份状态响应（含 session/pending：v0.5.2 判定「解析是否已落到目标会话」用）。失败 null，不抛。 */
+    async function fetchSnapshot() {
       try {
         const res = await fetch(withSession("/api/dsh-workspaces/status"), { credentials: "include" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        return data?.active ?? null;
+        return await res.json();
       } catch (e) {
         return null;
       }
+    }
+
+    /** 只读快照（返回 active 块；失败 null，不抛）。 */
+    async function fetchStatus() {
+      const data = await fetchSnapshot();
+      return data?.active ?? null;
+    }
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    /**
+     * 切会话瞬间读状态：host 侧对「还没 live 的目标会话」会回 cold（冷读持久化语料，只有工作区没授权账本）
+     * 或 pending（刚建、还没落盘）。这两种都不是稳定态，短退避重试到 live 命中为止（实测竞态 ~26ms）。
+     * @param {string|null} want 目标会话 id；null = 旧客户端形态，一次即可
+     * @returns {Promise<object|null>} 状态响应体
+     */
+    async function fetchSettled(want) {
+      let data = await fetchSnapshot();
+      if (want === null) return data;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const settled = data !== null && data.pending !== true && data?.session?.cold !== true && data?.session !== null;
+        if (settled) break;
+        await sleep(200 * (attempt + 1));
+        const next = await fetchSnapshot();
+        if (next !== null) data = next;
+      }
+      return data;
     }
 
     // 宿主侧服务引用（apply 时注入）：避免组件层直接依赖 ctx。
@@ -467,7 +493,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.5.1";
+    const CLIENT_VERSION = "0.5.2";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
@@ -704,8 +730,8 @@ window.__ModuleLoader__.load({
         patch({ error: "", note: "", addError: "" });
         if (store.open) load();
         const tick = async () => {
-          const next = await fetchStatus();
-          if (alive) setSnap(next);
+          const data = await fetchSettled(sessionId);
+          if (alive) setSnap(data?.active ?? null);
         };
         tick();
         const timer = setInterval(tick, 5000);

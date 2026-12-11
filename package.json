@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.5：会话级解析（GUI 传 sessionId，host 换回同一 Session 对象再读状态/扇出）。",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.5.2：会话解析冷兜底（切会话竞态不再回落绑定会话）。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",
@@ -13,7 +13,8 @@
     "./lib/probe": "./lib/probe.js",
     "./lib/routes": "./lib/routes.js",
     "./client": "./client.js",
-    "./lib/roots": "./lib/roots.js"
+    "./lib/roots": "./lib/roots.js",
+    "./lib/cold": "./lib/cold.js"
   },
   "files": [
     "index.js",
@@ -25,7 +26,7 @@
   "scripts": {
     "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\"",
     "test:client": "node client-smoke.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js"
   },
   "dsh": {
     "bundle": {

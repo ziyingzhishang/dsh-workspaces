@@ -33,7 +33,13 @@ function fakeCtx(agents, record) {
     get: () => ({ get: (id) => archived.get(id) }),
     configurable: true,
   });
-  return { ctx, archived };
+  // 宿主 sessionQuery 服务（v0.5.2 冷解析）：按持久化语料返回 SessionRecord[]。
+  const persisted = [];
+  Object.defineProperty(ctx, "sessionQuery", {
+    get: () => ({ listSessions: async () => persisted.map((item) => ({ header: { id: item.id, cwd: item.cwd }, live: false, persisted: true })) }),
+    configurable: true,
+  });
+  return { ctx, archived, persisted };
 }
 
 function fixture() {
@@ -55,8 +61,8 @@ function fixture() {
     { session: { header: { id: "A", cwd: wsA, origin: "user" } } },
     { session: { header: { id: "B", cwd: wsB, origin: "user" } } },
   ];
-  const { ctx, archived } = fakeCtx(agents, record);
-  return { base, wsA, wsB, registryFile, settingsFile, manualFile, record, ctx, agents, archived };
+  const { ctx, archived, persisted } = fakeCtx(agents, record);
+  return { base, wsA, wsB, registryFile, settingsFile, manualFile, record, ctx, agents, archived, persisted };
 }
 
 function withEnv(changes, fn) {
@@ -105,7 +111,10 @@ test("/status?session=B：按 sessionId 解析，不读绑定会话（A）的工
     assert.equal(bView.active.cwd, f.wsB);
 
     const missingView = await get("nope");
-    assert.equal(missingView.active.workspaceId, "a", "未知 id → 回落绑定会话（不 500、不空转）");
+    // v0.5.2 起不再回落到绑定会话：未知 id 标 pending，宁可不显示也不显示别人的工作区。
+    assert.equal(missingView.pending, true, "未知 id → pending（不 500、不空转）");
+    assert.equal(missingView.session, null);
+    assert.equal(missingView.active.workspaceId, null);
 
     // 兼容老测试：fetch() 无参也必须不抛。
     const bare = await (await route("status").fetch()).json();
@@ -185,5 +194,50 @@ test("多键解析：GUI 给的 sessionId 是 agent id（≠ header.id）时也�
 
     const byPrefixed = await get(encodeURIComponent("session:agent-key-1"));
     assert.equal(byPrefixed.active.workspaceId, "a", "带类型前缀的键归一后也能命中");
+  });
+});
+
+// ── v0.5.2 竞态修复 ─────────────────────────────────────────────────────────
+// 真机证据：切会话瞬间目标会话还没进 agents.list（26ms 后才 agent/created），
+// 旧逻辑此时回落到「绑定会话」→ 读到另一个工作区的根，胶囊滞留。
+
+test("切会话竞态：目标会话还没 live 时按持久化语料冷解析，不回落到绑定会话", async () => {
+  const f = fixture();
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    // 绑定会话是 A（工作区 a）。
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" });
+    // 目标会话 C 在 B 工作区，还没 live，但已经落盘（sessionQuery 能读到）。
+    f.persisted.push({ id: "C", cwd: f.wsB });
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const body = await (await route("status").fetch({ url: "http://127.0.0.1/api/dsh-workspaces/status?session=C" })).json();
+
+    assert.equal(body.active.workspaceId, "b", "冷解析按目标会话的 cwd 判定工作区（不是绑定的 A）");
+    assert.equal(body.active.cwd, f.wsB);
+    assert.equal(body.session.id, "C");
+    assert.equal(body.session.cold, true, "标 cold：客户端据此短退避重试到 live");
+    assert.equal(body.pending, false);
+    assert.deepEqual(body.active.missing, [f.wsB], "冷会话还没有授权账本 → 提示待授予");
+    assert.equal(
+      f.record.filter((item) => item.id === "A" && item.dir === f.wsB).length,
+      0,
+      "不得把 B 的根授给绑定会话 A",
+    );
+  });
+});
+
+test("未知会话：带 session 参数却解析不到 → pending，不回落绑定会话（不显示别人的工作区）", async () => {
+  const f = fixture();
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" });
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const body = await (await route("status").fetch({ url: "http://127.0.0.1/api/dsh-workspaces/status?session=brand-new" })).json();
+
+    assert.equal(body.pending, true);
+    assert.equal(body.session, null, "不回落到绑定会话 A");
+    assert.equal(body.active.workspaceId, null, "未知会话不谎报工作区");
   });
 });
