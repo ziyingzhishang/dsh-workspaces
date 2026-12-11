@@ -45,14 +45,18 @@ test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/crea
   delete process.env.DSH_WORKSPACES_PROBE;
   const ctx = fakeCtx();
   const dispose = applyMain(ctx);
-  assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_status"]);
+  assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_workspace", "ws_status"]);
   assert.deepEqual(ctx.registered.routes.map((r) => r.path), [
     "/api/dsh-workspaces/status",
     "/api/dsh-workspaces/registry",
     "/api/dsh-workspaces/path",
+    "/api/dsh-workspaces/grant",
+    "/api/dsh-workspaces/revoke",
   ]);
   assert.ok(ctx.registered.routes.every((r) => r.requestBody === "buffered"), "路由必须声明 requestBody");
-  assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"]]);
+  assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [
+    ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"],
+  ]);
   assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created"]);
   assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
   assert.equal(typeof dispose, "function");
@@ -64,39 +68,85 @@ test("主插件 apply：闸门开时同一入口内装配 ws_probe（单入口�
   process.env.DSH_WORKSPACES_PROBE = "1";
   const ctx = fakeCtx();
   const dispose = applyMain(ctx);
-  assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_status", "ws_probe"]);
+  assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_workspace", "ws_status", "ws_probe"]);
   assert.equal(typeof dispose, "function");
   if (previous === undefined) delete process.env.DSH_WORKSPACES_PROBE;
   else process.env.DSH_WORKSPACES_PROBE = previous;
 });
 
-test("主插件 ws_status：注册表缺失时仍返回结构化结果，不抛错", async () => {
+test("主插件 ws_status 别名：注册表缺失时仍返回结构化结果，不抛错", async () => {
   const ctx = fakeCtx();
   applyMain(ctx);
-  const tool = ctx.registered.tools[0];
+  const tool = ctx.registered.tools.find((t) => t.name === "ws_status");
   const value = await tool.execute({}, {});
   assert.equal(typeof value.ok, "boolean");
   assert.ok(Array.isArray(value.workspaces));
   assert.ok(Array.isArray(value.grants));
+  assert.ok(value.active !== undefined, "必须带 active 块（抽屉数据源）");
   const blocks = tool.output.render({}, value);
-  assert.match(blocks[0].text, /dsh-workspaces 状态/);
+  assert.match(blocks[0].text, /dsh-workspaces v0\.2/);
 });
 
-test("renderStatus：有工作区/有授予/有错误三种行都渲染", () => {
+test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予 rw 根", async () => {
+  const previous = process.env.DSH_WORKSPACES_REGISTRY;
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const fs = await import("node:fs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-"));
+  const rootA = path.join(dir, "a");
+  fs.mkdirSync(rootA);
+  const registryFile = path.join(dir, "ws.yaml");
+  fs.writeFileSync(
+    registryFile,
+    `version: 1\nworkspaces:\n  - id: demo\n    name: 演示\n    roots:\n      - path: ${rootA}\n        mode: rw\n`,
+  );
+  process.env.DSH_WORKSPACES_REGISTRY = registryFile;
+
+  const calls = [];
+  const session = { header: { id: "s-1", cwd: rootA } };
+  const ctx = fakeCtx();
+  // 用 ctx.get 反射提供 sandboxPolicy（与真机路径一致）
+  ctx.get = (key) => (key === "sandboxPolicy" ? { registerWritableRoot: (s, d) => { calls.push({ s, d }); return () => {}; } } : undefined);
+  applyMain(ctx);
+  const tool = ctx.registered.tools.find((t) => t.name === "ws_workspace");
+  const value = await tool.execute({ action: "grant" }, { agent: { session } });
+  assert.equal(value.active.workspaceId, "demo");
+  assert.equal(value.failed.length, 0, JSON.stringify(value.failed));
+  assert.deepEqual(calls.map((c) => c.d), [rootA]);
+  assert.equal(calls[0].s, session, "必须传会话对象身份");
+  assert.deepEqual(value.active.granted.map((g) => g.path), [rootA]);
+  assert.equal(value.active.missing.length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+  if (previous === undefined) delete process.env.DSH_WORKSPACES_REGISTRY;
+  else process.env.DSH_WORKSPACES_REGISTRY = previous;
+});
+
+test("renderStatus：工作区/根/授予/额外/错误多种行都渲染", () => {
   const blocks = renderStatus({
     ok: false,
     registryPath: "/tmp/ws.yaml",
     registryExists: true,
-    workspaces: [{ id: "p", name: "项目 P", roots: [{ path: "/a", mode: "rw" }, { path: "/b", mode: "ro" }] }],
-    grants: [{ path: "/a" }],
-    diff: { toGrant: [], already: [{ path: "/a" }], extra: [] },
+    active: {
+      workspaceId: "p",
+      workspaceName: "项目 P",
+      matchedBy: "prefix",
+      cwd: "/a",
+      expected: [{ path: "/a", mode: "rw", exists: true }, { path: "/c", mode: "rw", exists: true }],
+      readonly: [{ path: "/b", exists: true }],
+      granted: [{ path: "/a", at: "2026-12-11T00:00:00Z", source: "auto" }],
+      missing: ["/c"],
+      extra: [{ path: "/extra", source: "manual" }],
+      lost: true,
+    },
     errors: ["根路径必须是绝对路径"],
   });
   const text = blocks[0].text;
   assert.match(text, /项目 P/);
-  assert.match(text, /RW \/a/);
+  assert.match(text, /✅ RW \/a/);
   assert.match(text, /RO \/b/);
-  assert.match(text, /已授予: 1 个/);
+  assert.match(text, /⛔ RW \/c.*待授予/);
+  assert.match(text, /额外 \/extra/);
+  assert.match(text, /1 根未授予/);
   assert.match(text, /注册表问题/);
 });
 

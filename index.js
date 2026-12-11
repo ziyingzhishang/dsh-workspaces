@@ -1,110 +1,240 @@
-// dsh-workspaces bundle — Host 半区装配（v0.1：注册表 + 状态面 + 探针）。
+// dsh-workspaces bundle — Host 半区装配（v0.2：自动授予 + 状态面 + 探针）。
 //
 // Loader 插件契约：export function apply(ctx, config) + export const inject
 // （ctx.<service> 未声明 inject 会 application:failed："cannot get property X without inject"）。
 //
-// v0.1 装配内容：
-//   1) ws_status 工具：注册表（~/.dsh/workspaces/workspaces.yaml）解析结果 + 当前会话已授予的可写根 + 差异；
-//   2) 只读路由 /api/dsh-workspaces/{status,registry,path}（供抽屉读取）；
-//   3) 无写盘、无授予：可写根授予（registerWritableRoot）属 P1，待 P0 探针结论后接入。
+// v0.2 装配内容：
+//   1) 会话级自动授予：每个 agent/created 的会话，按其 cwd 解析出所属工作区，
+//      把该工作区的 rw 根用 sandboxPolicy.registerWritableRoot(session, dir) 授予（唯一执行面）；
+//   2) ws_workspace 工具（status / grant / revoke 三动作）+ ws_status 只读别名；
+//   3) 路由 /api/dsh-workspaces/{status,registry,path,grant,revoke}，供 client 半区（胶囊/抽屉）读取；
+//   4) P0 探针（闸门开启时）共享同一 ctx。
 //
-// 探针随主插件装配（单入口）：闸门（DSH_WORKSPACES_PROBE=1 或 ~/.dsh/workspaces/probe.on）
-// 关闭时零副作用（不注册工具、不监听事件）。曾尝试在 cordis.patch.yml 里用
-// `@local/dsh-workspaces/probe` 作为第二个 plugin 名，但那依赖「bundle patch 的 name 支持
-// 包子路径解析」这一未经验证的假设；一旦解析失败会让整张组合表装配报错，风险不对称，故合并为单入口。
+// 关键约束（P0 实测）：授予绑定会话对象、进程 spawn 时固定、撤销即时、resume/子 agent 不继承。
+// 因此这里对「每个新会话」都重新授予；已持有则不重复注册（grantRoot 内部幂等）。
 import { loadRegistry, registryPath } from "./lib/manifest.js";
-import { listGrants, diffGrants } from "./lib/grants.js";
+import { listGrants, grantRoot, revokeRoot } from "./lib/grants.js";
+import { buildActive, normalizeDir } from "./lib/active.js";
 import { registerRoutes } from "./lib/routes.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
 export const name = "dsh-workspaces";
 export const inject = ["tools", "connection"];
 
-/** 渲染 ws_status（纯函数，便于核对格式）。 */
+/**
+ * 宽容读服务：未 inject 时 ctx.<key> 会抛错。
+ * 授予是核心能力，但宿主缺 sandboxPolicy 时应「报告缺失」而不是让整个插件装配失败
+ * （与探针同一条纪律，见 docs/DESIGN.md 决策 3）。
+ */
+function readService(ctx, key) {
+  try {
+    const direct = ctx?.[key];
+    if (direct !== undefined && direct !== null) return direct;
+  } catch {
+    /* 未 inject，落到反射读取 */
+  }
+  try {
+    return ctx?.get?.(key);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 渲染 ws_workspace / ws_status 的文本视图（纯函数，便于核对格式）。 */
 export function renderStatus(value) {
   const lines = [];
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces 状态`);
+  const active = value?.active ?? {};
+  const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.2`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
-  const workspaces = value?.workspaces ?? [];
-  if (workspaces.length === 0) {
-    lines.push("工作区: （空）");
-  } else {
-    lines.push(`工作区: ${workspaces.length} 个`);
-    for (const workspace of workspaces) {
-      lines.push(`  - ${workspace.id} · ${workspace.name}`);
-      for (const root of workspace.roots ?? []) lines.push(`      ${root.mode === "rw" ? "RW" : "RO"} ${root.path}`);
-    }
+  lines.push(
+    active.workspaceId === null || active.workspaceId === undefined
+      ? `当前工作区: 未匹配（cwd=${active.cwd ?? "未知"}）`
+      : `当前工作区: ${active.workspaceId} · ${active.workspaceName}（${rootCount} 根，匹配方式 ${active.matchedBy}）`,
+  );
+  for (const root of active.expected ?? []) {
+    const held = (active.granted ?? []).some((item) => item.path === root.path);
+    lines.push(`  ${held ? "✅" : "⛔"} RW ${root.path}${root.exists ? "" : "（目录不存在）"}${held ? "" : " ← 待授予"}`);
   }
-  const grants = value?.grants ?? [];
-  lines.push(grants.length === 0 ? "当前会话已授予: （空 —— 新会话/恢复的会话默认没有任何额外可写根）" : `当前会话已授予: ${grants.length} 个（${grants.map((g) => g.path).join(", ")}）`);
-  const diff = value?.diff ?? { toGrant: [], already: [], extra: [] };
-  lines.push(`差异: 待授予 ${diff.toGrant.length} · 已授予 ${diff.already.length} · 额外 ${diff.extra.length}`);
+  for (const root of active.readonly ?? []) lines.push(`  ℹ️ RO ${root.path}${root.exists ? "" : "（目录不存在）"}`);
+  for (const item of active.extra ?? []) lines.push(`  ➕ 额外 ${item.path}（不在注册表内）`);
+  const missing = (active.missing ?? []).length;
+  lines.push(
+    missing === 0
+      ? `授予状态: ${(active.expected ?? []).length} 根全部已授予${(active.extra ?? []).length > 0 ? `，另有 ${active.extra.length} 个额外根` : ""}`
+      : `授予状态: ${missing} 根未授予（lost）→ 用 action=grant 重新授予`,
+  );
   if ((value?.errors ?? []).length > 0) lines.push(`注册表问题: ${value.errors.join("；")}`);
   return [{ type: "text", text: lines.join("\n") }];
 }
 
 export function apply(ctx) {
-  /** agent/created 捕获的最近活跃根 Agent（用于把状态绑定到当前会话）。 */
+  /** agent/created 捕获的最近活跃根 Agent（工具未带 exec.agent 时的兜底）。 */
   let bound;
-  let rootAgents = 0;
+  const known = new Map(); // sessionId -> { session, workspaceId }（仅用于诊断，WeakMap 语义在 ledger 里）
+  const services = () => ({ sandboxPolicy: readService(ctx, "sandboxPolicy") });
+
+  /** 只读快照：注册表 + 当前会话持有情况 + active 块。 */
+  const snapshot = (session) => {
+    const registry = loadRegistry();
+    const granted = session === undefined || session === null ? [] : listGrants(session);
+    const active = buildActive({ workspaces: registry.workspaces, session, granted });
+    const expectedRw = new Set(active.expected.map((root) => root.path));
+    const grantedPaths = new Set(granted.map((item) => item.path));
+    return {
+      ok: registry.errors.length === 0,
+      registryPath: registry.path,
+      registryExists: registry.exists,
+      workspaces: registry.workspaces,
+      errors: registry.errors,
+      session: session === undefined || session === null ? null : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null },
+      grants: granted,
+      diff: {
+        toGrant: active.missing.map((path) => ({ path })),
+        already: [...expectedRw].filter((path) => grantedPaths.has(path)).map((path) => ({ path })),
+        extra: active.extra,
+      },
+      active,
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
+  /**
+   * 给会话授予其所属工作区的全部 rw 根。
+   * @returns {{granted: Array<{path: string, duplicate?: boolean}>, failed: Array<{path: string, error: string}>, active: object}}
+   */
+  const ensureFor = (session, options = {}) => {
+    const source = options.source ?? "auto";
+    const empty = { granted: [], failed: [], active: buildActive({ workspaces: [], session, granted: [] }) };
+    if (session === undefined || session === null || typeof session !== "object") {
+      return { ...empty, failed: [{ path: "", error: "缺少活跃 Session 对象（授予必须绑定会话）" }] };
+    }
+    const registry = loadRegistry();
+    const before = buildActive({ workspaces: registry.workspaces, session, granted: listGrants(session) });
+    if (before.workspaceId === null) return { ...empty, active: before };
+
+    const only = typeof options.only === "string" && options.only.trim() !== "" ? normalizeDir(options.only) : null;
+    const targets = only === null ? before.expected : before.expected.filter((root) => root.path === only);
+    if (only !== null && targets.length === 0) {
+      return { granted: [], failed: [{ path: only, error: "该路径不是当前工作区的 rw 根（或不在注册表内）" }], active: before };
+    }
+
+    const granted = [];
+    const failed = [];
+    for (const root of targets) {
+      const result = grantRoot(services(), session, root.path, { label: before.workspaceName, source });
+      if (result.ok) granted.push({ path: result.path, ...(result.duplicate ? { duplicate: true } : {}) });
+      else failed.push({ path: result.path, error: result.error ?? "未知原因" });
+    }
+    const after = buildActive({ workspaces: registry.workspaces, session, granted: listGrants(session) });
+    return { granted, failed, active: after };
+  };
+
+  const revoke = (session, path) => {
+    const target = normalizeDir(path);
+    if (target === "") return { ok: false, path: target, error: "缺少 path" };
+    const result = revokeRoot(session, target, "manual");
+    return { ...result, active: buildActive({ workspaces: loadRegistry().workspaces, session, granted: listGrants(session) }) };
+  };
+
+  const resolveSession = (exec) => {
+    const fromExec = exec?.agent?.session;
+    if (fromExec !== undefined && fromExec !== null) return fromExec;
+    return bound?.session;
+  };
+
   const disposeEvents = ctx.on("agent/created", ({ agent, source }) => {
     const session = agent?.session;
     if (session === undefined || session === null) return;
-    if (session.header?.origin === "subagent") return;
-    rootAgents += 1;
-    bound = { session, origin: source ?? "root", ambiguous: rootAgents > 1 };
+    const isRoot = session.header?.origin !== "subagent";
+    if (isRoot) {
+      const previous = bound?.session;
+      bound = { session, origin: source ?? "root" };
+      // 根 Agent 切换（多窗口/新会话）不算歧义：以最新的活跃会话为准。
+      if (previous !== undefined && previous !== session) known.delete(previous.header?.id);
+    }
+    known.set(session.header?.id ?? String(Math.random()), { session, at: new Date().toISOString() });
+    // 自动授予：每个新会话各自重新授予（P0 实测：授权不继承）。
+    try {
+      const result = ensureFor(session, { source: "auto" });
+      if (result.failed.length > 0) {
+        console.warn(`[dsh-workspaces] 自动授予部分失败（${result.failed.length}）：${result.failed.map((item) => `${item.path}: ${item.error}`).join("；")}`);
+      }
+    } catch (error) {
+      console.warn(`[dsh-workspaces] 自动授予异常：${error?.message ?? error}`);
+    }
   });
 
-  const getBound = () => bound;
+  const toolOutput = {
+    schema: {
+      type: "object",
+      properties: {
+        ok: { type: "boolean" },
+        action: { type: "string" },
+        registryPath: { type: "string" },
+        active: { type: "object" },
+        granted: { type: "array" },
+        failed: { type: "array" },
+        errors: { type: "array" },
+      },
+    },
+    render: (_args, value) => renderStatus(value),
+  };
 
   const disposeTool = ctx.tools.register({
-    name: "ws_status",
+    name: "ws_workspace",
     description:
-      "读取 DSH Workspaces 注册表（~/.dsh/workspaces/workspaces.yaml）与当前会话已授予的可写根，输出工作区/根/差异表。" +
-      "只读：不授予、不写盘。授予动作属 P1，当前由 ws_probe 探针在会话内临时验证。",
-    parameters: {},
-    output: {
-      schema: {
-        type: "object",
-        properties: {
-          ok: { type: "boolean" },
-          registryPath: { type: "string" },
-          registryExists: { type: "boolean" },
-          workspaces: { type: "array" },
-          errors: { type: "array" },
-        },
+      "工作区与可写根管理。action=status 读取当前工作区、各根与授予状态；action=grant 把当前工作区的 rw 根授予本会话（= 重新授予 / 修复 lost）；" +
+      "action=revoke 撤销某个根（需 path）。授予只对本会话生效，resume 与子 agent 需重新授予。",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["status", "grant", "revoke"], description: "缺省 status" },
+        path: { type: "string", description: "action=revoke 时必填：要撤销的绝对路径" },
       },
-      render: (_args, value) => renderStatus(value),
     },
-    execute: async () => {
+    output: toolOutput,
+    execute: async (args, exec) => {
+      const action = typeof args?.action === "string" ? args.action : "status";
+      const session = resolveSession(exec);
       try {
-        const registry = loadRegistry();
-        const session = bound?.session;
-        const grants = session === undefined || session === null ? [] : listGrants(session);
-        return {
-          ok: registry.errors.length === 0,
-          registryPath: registry.path,
-          registryExists: registry.exists,
-          workspaces: registry.workspaces,
-          errors: registry.errors,
-          session: session === undefined || session === null ? null : { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null },
-          grants,
-          diff: diffGrants(registry, grants),
-          note: `注册表路径：${registryPath()}`,
-        };
+        if (action === "grant") {
+          const result = ensureFor(session, { source: "tool" });
+          return { ...snapshot(session), action, granted: result.granted, failed: result.failed };
+        }
+        if (action === "revoke") {
+          const result = revoke(session, args?.path);
+          return { ...snapshot(session), action, revoked: { ok: result.ok, path: result.path, error: result.error ?? null } };
+        }
+        return { ...snapshot(session), action: "status" };
       } catch (error) {
-        return { ok: false, registryPath: registryPath(), registryExists: false, workspaces: [], errors: [`内部异常：${error?.message ?? error}`] };
+        return { ok: false, action, registryPath: registryPath(), registryExists: false, active: {}, errors: [`内部异常：${error?.message ?? error}`] };
       }
     },
   });
 
-  const disposeRoutes = registerRoutes(ctx, getBound);
+  // v0.1 兼容别名：只读状态（旧的 ws_status 提示词仍可用）。
+  const disposeAlias = ctx.tools.register({
+    name: "ws_status",
+    description: "只读别名：等价于 ws_workspace(action=status)。读取工作区注册表与当前会话已授予的可写根。",
+    parameters: {},
+    output: toolOutput,
+    execute: async (_args, exec) => snapshot(resolveSession(exec)),
+  });
+
+  const disposeRoutes = registerRoutes(ctx, {
+    getBound: () => bound,
+    snapshot,
+    ensureFor,
+    revoke,
+    resolveSession,
+  });
 
   // P0 探针：闸门开才装配（零副作用保持）；与主插件共享同一个 ctx，便于读 sandboxPolicy。
   const disposeProbe = probeEnabled() ? applyProbe(ctx) : undefined;
 
   return () => {
-    for (const dispose of [disposeProbe, disposeTool, disposeRoutes, disposeEvents]) {
+    for (const dispose of [disposeProbe, disposeAlias, disposeTool, disposeRoutes, disposeEvents]) {
       try {
         dispose?.();
       } catch {
