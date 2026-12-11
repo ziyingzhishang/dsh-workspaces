@@ -1,0 +1,165 @@
+// v0.5 会话级解析：GUI 传 sessionId，host 换回「同一个 Session 对象」再读状态/扇出。
+// 背景：抽屉挂在 conversation.session.header.utilities 上，宿主只给 id 字符串；
+// 授权账本按 Session 对象身份入账，若一律用绑定会话，切到别的会话会读到别人的工作区。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { apply } from "../index.js";
+
+function fakeCtx(agents, record) {
+  const registered = { tools: [], routes: [], events: [] };
+  const ctx = {
+    agents: { list: () => agents },
+    on(event, handler) {
+      registered.events.push({ event, handler });
+      return () => {};
+    },
+    tools: { register: (def) => (registered.tools.push(def), () => {}) },
+    connection: { fetch: { register: (def) => (registered.routes.push(def), () => {}) } },
+    registered,
+  };
+  const sandboxPolicy = {
+    registerWritableRoot(session, dir) {
+      record.push({ id: session?.header?.id ?? "", dir });
+      return () => {};
+    },
+  };
+  Object.defineProperty(ctx, "sandboxPolicy", { get: () => sandboxPolicy, configurable: true });
+  // 宿主 sessions 服务：只服务「非 live」会话（live 会话由 agents.list 命中）。
+  const archived = new Map();
+  Object.defineProperty(ctx, "sessions", {
+    get: () => ({ get: (id) => archived.get(id) }),
+    configurable: true,
+  });
+  return { ctx, archived };
+}
+
+function fixture() {
+  const base = mkdtempSync(join(tmpdir(), "dsws-session-"));
+  const wsA = join(base, "a");
+  const wsB = join(base, "b");
+  mkdirSync(wsA);
+  mkdirSync(wsB);
+  const registryFile = join(base, "workspaces.yaml");
+  writeFileSync(
+    registryFile,
+    `version: 1\nworkspaces:\n  - id: a\n    name: A 工作区\n    roots:\n      - path: ${JSON.stringify(wsA)}\n        mode: rw\n  - id: b\n    name: B 工作区\n    roots:\n      - path: ${JSON.stringify(wsB)}\n        mode: rw\n`,
+  );
+  const settingsFile = join(base, "settings.yaml");
+  writeFileSync(settingsFile, "version: 1\nsubagentInherit: true\nworkspaces: []\n");
+  const manualFile = join(base, "manual-roots.yaml");
+  const record = [];
+  const agents = [
+    { session: { header: { id: "A", cwd: wsA, origin: "user" } } },
+    { session: { header: { id: "B", cwd: wsB, origin: "user" } } },
+  ];
+  const { ctx, archived } = fakeCtx(agents, record);
+  return { base, wsA, wsB, registryFile, settingsFile, manualFile, record, ctx, agents, archived };
+}
+
+function withEnv(changes, fn) {
+  const previous = {};
+  for (const [key, value] of Object.entries(changes)) {
+    previous[key] = process.env[key];
+    process.env[key] = value;
+  }
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+}
+
+const ENV = (fixture) => ({
+  DSH_WORKSPACES_REGISTRY: fixture.registryFile,
+  DSH_WORKSPACES_MANUAL: fixture.manualFile,
+  DSH_WORKSPACES_SETTINGS: fixture.settingsFile,
+  DSH_WORKSPACES_PROBE: "0",
+  DSH_WORKSPACES_GATE: "/nonexistent/x.on",
+});
+
+test("/status?session=B：按 sessionId 解析，不读绑定会话（A）的工作区", async () => {
+  const f = fixture();
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" }); // 绑定 A
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const get = async (session) => {
+      const url = `http://127.0.0.1/api/dsh-workspaces/status${session ? `?session=${session}` : ""}`;
+      return (await route("status").fetch({ url })).json();
+    };
+
+    const boundView = await get();
+    assert.equal(boundView.active.workspaceId, "a", "无 session 参数 → 绑定会话 A");
+    assert.equal(boundView.active.workspaceName, "A 工作区");
+
+    const bView = await get("B");
+    assert.equal(bView.active.workspaceId, "b", "带 session=B → 解析到 B 的工作区");
+    assert.equal(bView.active.workspaceName, "B 工作区");
+    assert.equal(bView.active.cwd, f.wsB);
+
+    const missingView = await get("nope");
+    assert.equal(missingView.active.workspaceId, "a", "未知 id → 回落绑定会话（不 500、不空转）");
+
+    // 兼容老测试：fetch() 无参也必须不抛。
+    const bare = await (await route("status").fetch()).json();
+    assert.equal(bare.active.workspaceId, "a");
+  });
+});
+
+test("/grant body.sessionId=B：扇出目标是 B 所在工作区，而不是绑定会话 A", async () => {
+  const f = fixture();
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" });
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const post = async (path, body) => {
+      const res = await route(path).fetch({ url: "http://127.0.0.1/x", json: async () => body });
+      return { status: res.status, body: await res.json() };
+    };
+
+    // 装配期 replay 已给两个 live 会话补授各自工作区；这里验证的是「扇出目标」而非首次授予。
+    const res = await post("grant", { sessionId: "B" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.granted, [{ path: f.wsB, sessions: 1 }]);
+    assert.ok(
+      f.record.some((item) => item.id === "B" && item.dir === f.wsB),
+      "B 收到自己工作区的主根",
+    );
+    assert.equal(
+      f.record.filter((item) => item.id === "A" && item.dir === f.wsB).length,
+      0,
+      "A 不能被授 B 工作区的根",
+    );
+    assert.equal(res.body.active.workspaceId, "b", "回执 active 也是 B 的视图");
+
+    // 缺 sessionId → 仍是绑定会话 A（旧客户端兼容）。
+    const legacy = await post("grant", {});
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.body.active.workspaceId, "a");
+    assert.deepEqual(legacy.body.granted, [{ path: f.wsA, sessions: 1 }]);
+  });
+});
+
+test("非 live 会话：sessionId 能经宿主 sessions 服务换回对象（历史会话也看得到状态）", async () => {
+  const f = fixture();
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" });
+    // 一个不在 live 列表里的会话（模拟切到历史会话页看标题栏）。
+    f.archived.set("old", { header: { id: "old", cwd: f.wsB, origin: "user" } });
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const res = await route("status").fetch({ url: "http://127.0.0.1/api/dsh-workspaces/status?session=old" });
+    const body = await res.json();
+    assert.equal(body.active.workspaceId, "b");
+    assert.equal(body.active.cwd, f.wsB);
+  });
+});

@@ -449,7 +449,7 @@ window.__ModuleLoader__.load({
     /** 只读快照（返回 active 块；失败 null，不抛）。 */
     async function fetchStatus() {
       try {
-        const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
+        const res = await fetch(withSession("/api/dsh-workspaces/status"), { credentials: "include" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         return data?.active ?? null;
@@ -461,12 +461,22 @@ window.__ModuleLoader__.load({
     // 宿主侧服务引用（apply 时注入）：避免组件层直接依赖 ctx。
     const env = { uiWorkspace: null, canPick: false };
 
+    // 当前 GUI 正在看的会话 id（v0.5）：标题栏 slot 只给 id 字符串，而授权账本按 Session
+    // 对象身份入账。所有请求都带上它，host 侧据此换回「同一个会话」，避免读到绑定会话的旧状态。
+    let sessionParam = null;
+
+    /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
+    function withSession(url) {
+      if (typeof sessionParam !== "string" || sessionParam === "") return url;
+      return `${url}${url.includes("?") ? "&" : "?"}session=${encodeURIComponent(sessionParam)}`;
+    }
+
     let inFlight = null;
     function load() {
       if (inFlight === null) {
         inFlight = (async () => {
           try {
-            const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
+            const res = await fetch(withSession("/api/dsh-workspaces/status"), { credentials: "include" });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             patch({ active: data?.active ?? null, settings: data?.settings ?? null, error: "", loaded: true });
@@ -485,7 +495,7 @@ window.__ModuleLoader__.load({
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body ?? {}),
+        body: JSON.stringify({ ...(body ?? {}), sessionId: sessionParam ?? null }),
       });
       let data = null;
       try {
@@ -671,13 +681,19 @@ window.__ModuleLoader__.load({
     /* ============================== 胶囊 ============================== */
     // 只挂右侧 utilities（「···」区）：actions 槽紧贴标题文字，会被标题宽度推着走（真机实测）。
     // 自持数据（本地 state + 5s 轮询）：不依赖跨槽位订阅，标题栏徽标必须自洽。
-    function Capsule() {
+    function Capsule(props) {
       const [snap, setSnap] = useState(null);
       const btnRef = useRef(null);
       const state = chipState(snap);
+      // slot 运行时给的 sessionId（conversation.session.header.utilities 是 session 作用域）。
+      const sessionId = typeof props?.sessionId === "string" && props.sessionId !== "" ? props.sessionId : null;
 
       useEffect(() => {
         let alive = true;
+        sessionParam = sessionId;
+        // 换会话：清掉行内回执，立即拉新会话的状态（snap 先留旧值，避免胶囊闪成「未打开」）。
+        patch({ error: "", note: "", addError: "" });
+        if (store.open) load();
         const tick = async () => {
           const next = await fetchStatus();
           if (alive) setSnap(next);
@@ -688,7 +704,7 @@ window.__ModuleLoader__.load({
           alive = false;
           clearInterval(timer);
         };
-      }, []);
+      }, [sessionId]);
 
       const onToggle = useCallback(() => {
         const el = btnRef.current;

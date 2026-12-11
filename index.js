@@ -422,9 +422,34 @@ export function apply(ctx) {
     }
   };
 
-  const resolveSession = (exec) => {
+  /**
+   * 按 session id 取会话对象（live agent 优先，其次宿主 sessions 服务）。
+   * 为什么需要：抽屉挂在 slot 上时，宿主只给浏览器 sessionId 字符串；而授权账本按
+   * Session 对象身份入账（WeakMap），必须换回同一个对象才能读到 granted/lost，
+   * 也才能对「你正在看的那个会话」执行扇出（v0.5）。
+   */
+  const sessionById = (requestedId) => {
+    const target = typeof requestedId === "string" ? requestedId.trim() : "";
+    if (target === "") return undefined;
+    for (const agent of agentList()) {
+      const session = agent?.session ?? agent;
+      if (session?.header?.id === target) return session;
+    }
+    try {
+      const store = readService(ctx, "sessions");
+      const session = typeof store?.get === "function" ? store.get(target) : undefined;
+      if (session !== undefined && session !== null && typeof session === "object") return session;
+    } catch {
+      /* 历史会话读不到（或 store 未就绪）→ 交给 bound 兜底 */
+    }
+    return undefined;
+  };
+
+  const resolveSession = (exec, requestedId) => {
     const fromExec = exec?.agent?.session;
     if (fromExec !== undefined && fromExec !== null) return fromExec;
+    const byId = sessionById(requestedId);
+    if (byId !== undefined) return byId;
     return bound?.session;
   };
 

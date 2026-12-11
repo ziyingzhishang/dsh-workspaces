@@ -12,11 +12,19 @@
 - 快照新增 `settings` 块；新增 `POST /inherit` 切换子代理继承开关（写 `settings.yaml`）。
 - 新增子代理会话是否自动补授，由 `subagentInherit`（全局默认 `true`，工作区可覆盖）控制。
 
+## 0. 会话参数（v0.5）
+
+GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只给**字符串 sessionId**；而授权账本按 Session **对象身份**入账。所以：
+
+- `GET /status?session=<sessionId>`：解析该会话的 cwd 出 `active`；省略 = 回落插件绑定的会话；
+- 写路由（`grant/add/revoke/setmode/remove/inherit`）请求体额外接受 `"sessionId": string`，语义同上；
+- 解析顺序：`exec.agent.session` → `agents.list()` 中 `header.id === sessionId` 的 live 会话 → 宿主 `sessions.get(id)`（历史会话）→ 绑定会话兜底。**未知 id 不报错**，回落绑定会话。
+
 ## 1. 路由
 
 | 方法 | 路径 | 请求体 | 说明 |
 |---|---|---|---|
-| GET | `/api/dsh-workspaces/status` | — | 只读快照，popover 打开时轮询 |
+| GET | `/api/dsh-workspaces/status` | `?session` | 只读快照，popover 打开时轮询（按 sessionId 解析） |
 | GET | `/api/dsh-workspaces/registry` | — | 注册表归一化结果 + 覆盖层（调试/审计） |
 | GET | `/api/dsh-workspaces/path` | — | 会话 cwd、目录预检、家目录展开 |
 | POST | `/api/dsh-workspaces/grant` | `{ "path"?: string }` | 省略 `path` = 授予当前工作区全部 rw 根 |

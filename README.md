@@ -2,7 +2,7 @@
 
 把「一个会话 = 一个工作目录」升级为 **一个会话 = 一个多根工作区**：在不改 DSH 源码的前提下，用插件把工作区里声明的多个根目录，按需注册为**当前会话**的可写根。
 
-> 当前版本 **v0.4.0 = 工作区级扇出**：一次授予/撤销自动覆盖**同工作区全部 live 会话**（含子代理）；子代理是否自动继承新授权由 `settings.yaml` 控制（全局默认 + 工作区覆盖，popover 内可一键切换）。v0.3 的根实体模型（新增根 / `W`-`R` 只切模式不删行）保持不变。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
+> 当前版本 **v0.5.0 = 会话级解析**：标题栏胶囊按「你正在看的那个会话」解析工作区与 lost 徽标（`/status?session=` + 写路由 `body.sessionId`），切会话即切视图，不再一律读插件绑定的会话。v0.4 的工作区级扇出（一次操作覆盖同区全部 live 会话 + 子代理继承开关）与 v0.3 的根实体模型保持不变。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
 
 ## 为什么
 
@@ -23,10 +23,10 @@ lib/active.js        「当前活跃工作区」解析 + active 块（v0.4 精�
 lib/scope.js         v0.4 扇出：live 会话视图、同区会话判定、子代理继承闸门、按根聚合结果
 lib/settings.js      工作区设置（~/.dsh/workspaces/settings.yaml）：子代理继承开关 + 工作区覆盖，原子写
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
-lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove,inherit}（9 条，契约见 docs/P1-CONTRACT.md）
+lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,add,revoke,setmode,remove,inherit}（9 条；v0.5 起按 ?session= / body.sessionId 解析会话，契约见 docs/P1-CONTRACT.md）
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
 cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）
-tests/               node:test 单测（63 项，零外部依赖）
+tests/               node:test 单测（66 项，零外部依赖）
 docs/                DESIGN（接缝与决策）· P0-RESULTS（实测结论）· P1-CONTRACT（host↔client 契约）
 ```
 
@@ -167,8 +167,9 @@ npm run check     # node --check 五个入口文件
 
 覆盖：注册表与覆盖层归一化/合并/原子读写、路径展开与安全拦截、授权台账 diff、active 块（roots/lost/最长前缀）、探针四动作、八条路由（含 add/setmode/remove 全链路）、插件注册面、client 槽位与文案。
 
-## 下一步（v0.4 候选）
+## 下一步（v0.6 候选）
 
+0. 真机验证 v0.5 会话级解析：两个不同工作区的会话来回切，胶囊名称/根数/popover 应随之切换；
 1. 真机验证 client 半区点击流（添加目录 / `W`/`R` / 移除 / 重授），把实测差异回写 README；
 2. 覆盖层支持跨工作区移动根、以及「声明根永久改 mode」（需改注册表而非覆盖层）；
 3. 复用原生审批卡做越界拦截提示，不自建弹窗。
