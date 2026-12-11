@@ -16,6 +16,7 @@ import { loadRegistry, registryPath } from "./lib/manifest.js";
 import { listGrants, grantRoot, revokeRoot } from "./lib/grants.js";
 import { buildActive, normalizeDir } from "./lib/active.js";
 import { registerRoutes } from "./lib/routes.js";
+import { guardAddPath } from "./lib/safety.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
 export const name = "dsh-workspaces";
@@ -137,6 +138,26 @@ export function apply(ctx) {
     return { ...result, active: buildActive({ workspaces: loadRegistry().workspaces, session, granted: listGrants(session) }) };
   };
 
+  /**
+   * 主动批准一个任意目录（GUI「添加目录」用它）：本会话级授权，不写注册表。
+   * 与 ensureFor 共用 grantRoot 执行面，区别只在来源：先过 safety 闸门，再以 source=manual 登记。
+   */
+  const addManual = (session, inputPath) => {
+    const guard = guardAddPath(inputPath);
+    if (!guard.ok) return { ok: false, path: "", error: guard.error };
+    try {
+      const result = grantRoot(services(), session, guard.path, { label: "手动批准", source: "manual" });
+      return {
+        ok: result.ok === true,
+        path: guard.path,
+        error: result.ok === true ? null : (result.error ?? "授予失败"),
+        active: buildActive({ workspaces: loadRegistry().workspaces, session, granted: listGrants(session) }),
+      };
+    } catch (error) {
+      return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
+    }
+  };
+
   const resolveSession = (exec) => {
     const fromExec = exec?.agent?.session;
     if (fromExec !== undefined && fromExec !== null) return fromExec;
@@ -227,6 +248,7 @@ export function apply(ctx) {
     snapshot,
     ensureFor,
     revoke,
+    addManual,
     resolveSession,
   });
 

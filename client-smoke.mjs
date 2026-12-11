@@ -65,7 +65,7 @@ function collectClasses(node, out = []) {
   return out;
 }
 
-const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, patch } = clientExports.__testViews;
+const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOverlay, store, patch } = clientExports.__testViews;
 
 /* ====================== [1] 模块形状 + 槽位 + CSS 卫生 ====================== */
 {
@@ -83,10 +83,9 @@ const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, 
   const actions = slotRegs.find((s) => s.reg?.name === "conversation.session.header.actions");
   const utilities = slotRegs.find((s) => s.reg?.name === "conversation.session.header.utilities");
   const overlay = slotRegs.find((s) => s.reg?.name === "shell.overlay");
+  // 回归守卫：只挂右侧 utilities；actions 是标题紧邻区，挂那里会跟着标题宽度漂移（真机反馈 1）。
   const slotsOk =
-    actions?.reg?.id === "dsh-workspaces" &&
-    utilities?.reg?.id === "dsh-workspaces" &&
-    overlay?.reg?.id === "dsh-workspaces.pop";
+    utilities?.reg?.id === "dsh-workspaces" && overlay?.reg?.id === "dsh-workspaces.pop" && actions === undefined;
 
   // 只允许 DSH 真实存在的 alias token（主机 app.asar 里逐条核对过，见 docs/P1-CONTRACT.md）。
   const TOKEN_WHITELIST = new Set([
@@ -105,12 +104,15 @@ const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, 
   const noFallback = varAll.filter((m) => !m[2]).map((m) => m[1]);
   // 原型一致性：不铺全屏暗色遮罩（点击层必须透明），且不出现右侧抽屉容器类名。
   const noMask = /\.dsw-catch\{[^}]*\}/.test(SRC) && !/\.dsw-catch\{[^}]*background/.test(SRC) && !SRC.includes("dsw-mask") && !SRC.includes("dsw-drawer");
-  const cssOk = badTokens.length === 0 && noFallback.length === 0 && noMask;
+  // 位置稳定：胶囊限宽 + 状态文案定宽右对齐（label 变宽不会推着胶囊跑）。
+  const chipStable = /\.dsw-chip\{[^}]*max-width:300px/.test(SRC) && /\.dsw-chip-n\{[^}]*min-width:78px/.test(SRC);
+  const addUiCss = /\.dsw-addinput\{/.test(SRC) && /\.dsw-note\{/.test(SRC) && /\.dsw-lock\{/.test(SRC);
+  const cssOk = badTokens.length === 0 && noFallback.length === 0 && noMask && chipStable && addUiCss;
 
   const allOk = shapeOk && injectOk && slotsOk && cssOk;
   allOk
-    ? ok(`[1] 模块形状 + 槽位（actions 主槽 / utilities 回退 / overlay 弹层 id=dsh-workspaces.pop）+ token 全白名单 + 无全屏遮罩`)
-    : fail(`[1] shape=${shapeOk} inject=${injectOk} slots=${JSON.stringify(names)} badTokens=${JSON.stringify(badTokens)} noFallback=${JSON.stringify(noFallback)} noMask=${noMask}`);
+    ? ok(`[1] 模块形状 + 槽位（仅 utilities 胶囊 / overlay 弹层 id=dsh-workspaces.pop，不挂 actions）+ token 全白名单 + 无遮罩 + 胶囊定宽`)
+    : fail(`[1] shape=${shapeOk} inject=${injectOk} slots=${JSON.stringify(names)} badTokens=${JSON.stringify(badTokens)} noFallback=${JSON.stringify(noFallback)} noMask=${noMask} stable=${chipStable} addCss=${addUiCss}`);
 }
 
 /* ====================== [2] 胶囊三段式（名称 + 状态文案） ====================== */
@@ -144,7 +146,7 @@ const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, 
     : fail(`[2] idle=${idle.cls}/${idle.name}/${idle.text} on=${on.text} plain=${plain.text} warn=${warn.text} shape=${chipShape} caret=${caretShown}`);
 }
 
-/* ====================== [3] popover 渲染标记 ====================== */
+/* ====================== [3] popover 渲染标记 + W/R 可操作性 + 添加目录 ====================== */
 {
   const fixture = {
     workspaceId: "eco",
@@ -154,13 +156,16 @@ const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, 
     readonly: [{ path: "/r", exists: true }],
     granted: [{ path: "/a" }],
     missing: ["/b"],
-    extra: [],
+    extra: [{ path: "/m", source: "manual" }],
   };
   const rows = rootRows(fixture);
+  const noop = () => {};
   const tree = PopView({
-    active: fixture, rows, busy: false, error: "",
+    active: fixture, rows, busy: false, busyPath: null, error: "", note: "已授予可写：m",
+    addOpen: true, addPath: "/m", addBusy: false, addError: "路径无效",
     style: { position: "fixed" },
-    onGrant: () => {}, onReapprove: () => {}, onSetMode: () => {}, onRevokeAll: () => {}, onClose: () => {},
+    onGrant: noop, onReapprove: noop, onSetMode: noop, onRevokeAll: noop, onClose: noop,
+    onToggleAdd: noop, onAddChange: noop, onAddSubmit: noop, onAddCancel: noop,
   });
   let renderedText = "";
   let cls = [];
@@ -172,18 +177,48 @@ const { chipState, rootRows, positionPop, ChipView, PopView, PopOverlay, store, 
     fail(`[3] popover 渲染抛错: ${e.message}`);
   }
   const markers = [
-    "生态设计项目", "work: eco", "授权不继承", "主根", "目录不存在", "lost", "重新批准",
-    "批准并打开", "/a", "/b", "/r",
+    "生态设计项目", "work: eco", "授权不继承", "主根", "不可撤销", "目录不存在", "lost", "重新批准",
+    "手动批准", "收起输入", "路径无效", "已授予可写", "批准并打开", "/a", "/b", "/r", "/m",
   ];
   const missing = markers.filter((m) => !renderedText.includes(m));
-  const hasSeg = cls.some((c) => c.includes("dsw-seg"));
-  const hasRow = cls.filter((c) => c.includes("dsw-rrow")).length;
+  const hasRow = cls.filter((c) => c.includes("dsw-rrow")).length === 4;
   const hasHeader = cls.some((c) => c.includes("dsw-pop-hd")) && cls.some((c) => c.includes("dsw-pop-ft"));
-  const mainOk = rows.some((r) => r.main) && rows.find((r) => r.path === "/a")?.main === true;
-  const iconOk = rows.find((r) => r.path === "/a")?.icon === "⌂";
-  missing.length === 0 && hasSeg && hasRow === 3 && hasHeader && mainOk && iconOk
-    ? ok("[3] popover 渲染齐全（标题/work:id/说明/3 根行/主根标记/目录不存在/lost 重新批准/W·R 分段/按钮组）")
-    : fail(`[3] 缺标记=${JSON.stringify(missing)} seg=${hasSeg} rows=${hasRow} hd/ft=${hasHeader} 主根=${mainOk} icon=${iconOk}`);
+  const hasInput = cls.some((c) => c.includes("dsw-addinput"));
+  // 添加中：提交按钮切到「添加中…」并禁用。
+  const busyTree = PopView({
+    active: fixture, rows, busy: false, busyPath: null, error: "", note: "",
+    addOpen: true, addPath: "/m", addBusy: true, addError: "",
+    style: { position: "fixed" },
+    onGrant: noop, onReapprove: noop, onSetMode: noop, onRevokeAll: noop, onClose: noop,
+    onToggleAdd: noop, onAddChange: noop, onAddSubmit: noop, onAddCancel: noop,
+  });
+  renderAll(busyTree, "popbusy");
+  const busyText = flattenText(busyTree).join("");
+  const busyOk = busyText.includes("添加中…");
+
+  const mainRow = rows.find((r) => r.path === "/a");
+  const mainOk = mainRow?.main === true && mainRow?.source === "registry";
+  const iconOk = mainRow?.icon === "⌂";
+
+  // 主根：只给文字「不可撤销」，不给 W/R（会话 cwd 的写权限来自沙箱边界，按根撤销无效）。
+  const mainTree = RootRowView({ row: mainRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop });
+  const mainCls = collectClasses(mainTree);
+  const mainText = flattenText(mainTree).join("");
+  const mainNoSeg = !mainCls.some((c) => c.includes("dsw-seg")) && !mainText.includes("重新批准") && mainText.includes("不可撤销");
+
+  // 手动根 + 可撤销的声明根：W/R 必须真的渲染成两个按钮。
+  const manualRow = rows.find((r) => r.path === "/m");
+  const manualTree = RootRowView({ row: manualRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop });
+  const manualCls = collectClasses(manualTree);
+  const manualText = flattenText(manualTree).join("");
+  const manualOk =
+    manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R") && manualText.includes("手动批准");
+
+  missing.length === 0 && hasRow && hasHeader && hasInput && mainOk && iconOk && mainNoSeg && manualOk && busyOk
+    ? ok("[3] popover：4 根行（主根/只读/lost/手动）/ 主根仅文字不可撤销 / 手动根 W·R 可点 / 添加目录表单 + 添加中禁用态")
+    : fail(
+        `[3] 缺=${JSON.stringify(missing)} rows=${hasRow} hd/ft=${hasHeader} input=${hasInput} 主根=${mainOk} icon=${iconOk} 主根无段=${mainNoSeg} 手动段=${manualOk} 忙碌态=${busyOk}`,
+      );
 }
 
 /* ====================== [4] store 接线：胶囊 ↔ popover ====================== */
