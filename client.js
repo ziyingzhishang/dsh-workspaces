@@ -1,109 +1,127 @@
-/* ==========================================================================
- * @local/dsh-workspaces — Client 半区（plain JS 动态模块，无构建步骤）
- * 标题旁「工作区」胶囊（三段状态）+ 点开后的工作区抽屉（A3 形态）。
+/* dsh-workspaces · client 半区（浏览器侧 ESM，单文件）。
  *
- * 硬约束（docs/P1-CONTRACT.md）：
- *   - 数据只经三条路由 /api/dsh-workspaces/{status,grant,revoke}，不直连引擎；
- *   - 胶囊挂 conversation.session.header.actions，若该槽不渲染回退
- *     conversation.session.header.utilities（同组件 + 单例守卫，避免双显）；
- *   - CSS 只用 --dsw-alias-* 实名 token 且每个 var() 带逗号回退；
- *   - 三段胶囊文案：未打开 →「工作区」；正常 →「3 根 · 1 只读」；
- *     有 lost →「1/3 根 · 2 lost」+ 警示色。
- * ========================================================================== */
+ * 形态对齐 A3 原型（docs/dsh-work-prototype/A3-chip-drawer-dsh.html）：
+ *   - 会话标题栏挂一枚胶囊：状态点 + 工作区名 + 状态文案 + caret；
+ *   - 点胶囊在胶囊正下方弹出一张 392px popover（不是右侧抽屉，也不铺全屏遮罩）；
+ *   - popover = 头（工作区名 + id 徽标 + 一句解释）/ 体（根清单行）/ 脚（hint + 按钮组）；
+ *   - 根行：图标 + 名称 + 标签（主根 / lost / 只读 / 目录不存在）+ 等宽路径 + 右侧 W/R 分段。
+ *
+ * 实现要点（真机踩过的坑）：
+ *   1) popover 渲染在 shell.overlay 根层，位置用胶囊 getBoundingClientRect() 计算 —— 直接渲染在
+ *      header 槽位会被祖先的 transform/overflow 建立包含块裁成空白横条；
+ *   2) 胶囊自持数据（本地 state + 5s 轮询），不依赖跨槽位订阅：标题栏徽标正确性优先；
+ *   3) 所有颜色走 DSH alias token 且必带回退值（smoke 断言 token 卫生）。
+ */
 window.__ModuleLoader__.load({
   id: "@local/dsh-workspaces",
-  factory(require) {
+  factory: (require) => {
     const React = require("react");
-    const { useState, useEffect, useCallback } = React;
+    const { useState, useEffect, useRef, useCallback } = React;
     const h = React.createElement;
 
-    /* ---------------------------- 样式（实名 token + 回退） ---------------------------- */
+    /* ============================== 样式 ============================== */
     const CSS = `
-.dsw-host{position:relative;display:inline-flex}
-.dsw-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,#2c2c2e);color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;line-height:1;cursor:pointer;transition:background .15s ease,border-color .15s ease}
-.dsw-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08))}
-.dsw-chip--open{border-color:var(--dsw-alias-state-business-primary,#3b82f6)}
-.dsw-chip-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#adb2b8);flex:none}
-.dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e)}
-.dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b)}
-.dsw-chip--warn{color:var(--dsw-alias-state-warn-label,#fbbf24);border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
-.dsw-chip-text{white-space:nowrap}
-.dsw-mask{position:fixed;inset:var(--dsh-frame-chrome-top,0px) 0 0;z-index:1000;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42));backdrop-filter:var(--dsw-mask-blur,none)}
-.dsw-panel{position:fixed;top:var(--dsh-frame-chrome-top,0px);right:0;bottom:0;z-index:1001;width:320px;background:var(--dsw-alias-bg-base,#151517);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,.35)}
-.dsw-hd{padding:14px 16px 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06));display:flex;align-items:flex-start}
-.dsw-hd-main{flex:1;min-width:0}
-.dsw-hd-name{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary,#f9fafb)}
-.dsw-hd-id{font-size:12px;color:var(--dsw-alias-label-caption,#666a70);margin-top:2px}
-.dsw-close{background:none;border:none;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
-.dsw-close:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08));color:var(--dsw-alias-label-primary,#f9fafb)}
-.dsw-body{flex:1;overflow-y:auto;padding:10px 0}
-.dsw-empty{padding:16px;font-size:13px;color:var(--dsw-alias-label-tertiary,#adb2b8);line-height:1.6}
-.dsw-rows{padding:0 12px}
-.dsw-row{display:flex;align-items:flex-start;gap:10px;padding:8px 6px;border-radius:8px}
-.dsw-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
-.dsw-badge{flex:none;width:22px;height:18px;border-radius:4px;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-top:1px}
-.dsw-badge--rw{background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.18));color:var(--dsw-alias-state-business-primary,#3b82f6)}
-.dsw-badge--ro{background:var(--dsw-alias-bg-layer-3,#353638);color:var(--dsw-alias-label-tertiary,#adb2b8)}
-.dsw-row-main{flex:1;min-width:0}
-.dsw-row-path{font-size:12px;color:var(--dsw-alias-label-primary,#f9fafb);word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.dsw-row--lost .dsw-row-path{color:var(--dsw-alias-state-warn-label,#fbbf24)}
-.dsw-row-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-.dsw-tag{font-size:11px;line-height:1;padding:2px 6px;border-radius:4px}
-.dsw-tag--main{background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.18));color:var(--dsw-alias-state-business-primary,#3b82f6)}
-.dsw-tag--lost{background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.18));color:var(--dsw-alias-state-warn-label,#fbbf24)}
-.dsw-tag--missing-dir{background:var(--dsw-alias-bg-layer-3,#353638);color:var(--dsw-alias-state-error-primary,#ef4444)}
-.dsw-banner{margin:10px 16px 4px;padding:10px 12px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.16));border:1px solid var(--dsw-alias-state-warn-primary,rgba(245,158,11,.4))}
-.dsw-banner-text{font-size:13px;color:var(--dsw-alias-state-warn-label,#fbbf24)}
-.dsw-error{margin:10px 16px 4px;padding:8px 12px;border-radius:8px;font-size:12px;color:var(--dsw-alias-state-error-primary,#ef4444);background:var(--dsw-alias-bg-layer-3,#353638)}
-.dsw-hint{padding:10px 16px;font-size:11px;color:var(--dsw-alias-label-caption,#666a70);border-top:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06))}
-.dsw-ft{padding:12px 16px;border-top:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06))}
-.dsw-grant{width:100%;height:34px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:600;color:var(--dsw-alias-label-on-color,#fff);background:var(--dsw-alias-button-primary-fill,#3b82f6)}
-.dsw-grant:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,#2f6bd6)}
-.dsw-grant:disabled{opacity:.6;cursor:not-allowed}
+.dsw-chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
+.dsw-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
+.dsw-chip--open{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+.dsw-chip--idle{border-style:dashed}
+.dsw-chip--on{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
+.dsw-chip--warn{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.1))}
+.dsw-chip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#adb2b8)}
+.dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
+.dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b);box-shadow:0 0 0 2.5px var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.16))}
+.dsw-chip-name{font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb)}
+.dsw-chip-n{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b)}
+.dsw-chip-caret{font-size:9px;color:var(--dsw-alias-label-caption,#8f949b);margin-left:1px;transition:transform .15s ease}
+.dsw-chip--open .dsw-chip-caret{transform:rotate(180deg)}
+
+.dsw-catch{position:fixed;inset:0;z-index:1200}
+.dsw-pop{position:fixed;z-index:1201;width:392px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2,#2c2c2e);border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));border-radius:12px;box-shadow:0 18px 44px var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42)),0 2px 8px var(--dsw-alias-bg-mask-1,rgba(0,0,0,.28));overflow:hidden;animation:dsw-pop-in .14s ease}
+@keyframes dsw-pop-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.dsw-pop-hd{padding:12px 14px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
+.dsw-pop-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary,#f9fafb)}
+.dsw-pop-mark{color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px}
+.dsw-pop-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1;color:var(--dsw-alias-label-caption,#8f949b);border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));border-radius:4px;padding:3px 5px;font-weight:400}
+.dsw-pop-desc{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#adb2b8);margin-top:5px;line-height:1.6}
+.dsw-pop-desc b{color:var(--dsw-alias-label-primary,#f9fafb);font-weight:500}
+.dsw-pop-body{padding:8px;max-height:300px;overflow:auto}
+.dsw-pop-ft{display:flex;align-items:center;gap:8px;padding:9px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
+.dsw-pop-hint{flex:1;font-size:11px;color:var(--dsw-alias-label-caption,#8f949b);line-height:1.45}
+
+.dsw-rrow{display:flex;align-items:center;gap:9px;padding:8px;border-radius:8px;transition:background .15s ease}
+.dsw-rrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+.dsw-ri{width:22px;height:22px;flex:none;border-radius:6px;display:grid;place-items:center;font-size:11px;color:var(--dsw-alias-label-tertiary,#adb2b8);background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.14))}
+.dsw-rb{flex:1;min-width:0}
+.dsw-rn{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb)}
+.dsw-rp{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-ra{flex:none;display:flex;align-items:center;gap:5px}
+.dsw-tag{height:15px;padding:0 5px;border-radius:3px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));font-size:9.5px;line-height:13px;font-weight:500;color:var(--dsw-alias-label-tertiary,#adb2b8)}
+.dsw-tag--w{color:var(--dsw-alias-state-business-primary,#3b82f6);border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
+.dsw-tag--r{color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
+.dsw-tag--root{color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
+.dsw-tag--lost{color:var(--dsw-alias-state-error-primary,#ef4444);border-color:var(--dsw-alias-state-error-primary,#ef4444);background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.1))}
+.dsw-tag--gone{color:var(--dsw-alias-state-warn-label,#fbbf24);border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
+.dsw-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));border-radius:6px;overflow:hidden}
+.dsw-seg button{width:26px;height:22px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;cursor:pointer}
+.dsw-seg button+button{border-left:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
+.dsw-seg button.dsw-on{background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.15));color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.dsw-seg button:disabled{cursor:not-allowed;opacity:.75}
+.dsw-linkbtn{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#3b82f6);font-size:11px;cursor:pointer;padding:2px 0}
+.dsw-linkbtn:hover{text-decoration:underline}
+.dsw-btn{height:26px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;cursor:pointer;transition:background .15s ease}
+.dsw-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+.dsw-btn--primary{background:var(--dsw-alias-button-primary-fill,#3b82f6);border-color:var(--dsw-alias-button-primary-fill,#3b82f6);color:var(--dsw-alias-label-on-color,#ffffff);font-weight:500}
+.dsw-btn--primary:hover{background:var(--dsw-alias-button-primary-hover,#2f74e8)}
+.dsw-btn--danger{color:var(--dsw-alias-state-error-primary,#ef4444);border-color:var(--dsw-alias-state-error-primary,#ef4444)}
+.dsw-btn:disabled{opacity:.6;cursor:not-allowed}
+.dsw-empty{padding:14px 10px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary,#adb2b8)}
 `;
 
-    /* ---------------------------- 纯函数 ---------------------------- */
-    /** 去掉尾斜杠（POSIX；宿主为 macOS/Linux）。 */
+    /* ============================== 纯数据 ============================== */
     function stripTrailingSep(input) {
-      if (typeof input !== "string") return "";
-      let out = input.trim();
-      while (out.length > 1 && out.endsWith("/")) out = out.slice(0, -1);
-      return out;
+      const s = typeof input === "string" ? input.trim() : "";
+      if (s.length <= 1) return s;
+      return s.replace(/[\\/]+$/, "");
     }
 
-    /** root 是否是 target 的祖先或自身（按路径段比较，避免 /a/bc 命中 /a/b）。 */
     function isWithin(root, target) {
-      const r = stripTrailingSep(root);
-      const t = stripTrailingSep(target);
-      if (r === "" || t === "") return false;
-      if (r === t) return true;
-      return t.startsWith(r + "/");
+      if (root === "" || target === "") return false;
+      if (root === target) return true;
+      const prefix = root.endsWith("/") || root.endsWith("\\") ? root : root + "/";
+      return target.startsWith(prefix);
+    }
+
+    function baseName(dir) {
+      const s = stripTrailingSep(dir);
+      const parts = s.split(/[\\/]/).filter(Boolean);
+      return parts.length > 0 ? parts[parts.length - 1] : s;
     }
 
     /**
-     * 胶囊三段状态（契约 §3 文案）：
-     *   - 未打开（workspaceId 为空）→「工作区」
-     *   - 正常（无 lost）→「N 根 · M 只读」（无只读根时「N 根」）
-     *   - 有 lost →「held/N 根 · M lost」+ 警示色
+     * 胶囊状态（对齐 A3 原型三段文案）：
+     *   idle  未打开：名称「工作区」+ 文案「未打开」，虚线边框；
+     *   on    正常：名称 = 工作区名 +「N 根 · 已批准」或「N 根 · M 只读」；
+     *   warn  有 lost：名称 = 工作区名 +「held/N 根 · M lost」，警示色。
      */
     function chipState(active) {
       const workspaceId = active?.workspaceId ?? null;
       if (workspaceId === null || workspaceId === undefined) {
-        return { cls: "idle", text: "工作区", workspaceName: null };
+        return { cls: "idle", name: "工作区", text: "未打开", workspaceName: null };
       }
       const rw = (active?.expected ?? []).length;
       const ro = (active?.readonly ?? []).length;
       const missing = (active?.missing ?? []).length;
+      const name = active?.workspaceName ?? "工作区";
       if (missing > 0) {
         const held = Math.max(0, rw - missing);
-        return { cls: "warn", text: `${held}/${rw} 根 · ${missing} lost`, workspaceName: active.workspaceName };
+        return { cls: "warn", name, text: `${held}/${rw} 根 · ${missing} lost`, workspaceName: active.workspaceName };
       }
-      return { cls: "on", text: ro > 0 ? `${rw} 根 · ${ro} 只读` : `${rw} 根`, workspaceName: active.workspaceName };
+      return { cls: "on", name, text: ro > 0 ? `${rw} 根 · ${ro} 只读` : `${rw} 根 · 已批准`, workspaceName: active.workspaceName };
     }
 
     /**
-     * 抽屉根列表：合并 rw（expected）+ ro（readonly）根，逐根标出
-     * 主根（cwd 最长前缀命中）、lost（rw 未授予）、目录存在性。
+     * 根清单行：rw（expected）+ ro（readonly），逐根标出主根 / lost / 目录存在性。
+     * name 取路径末段（原型行首显示的是短名，路径走等宽小字）。
      */
     function rootRows(active) {
       const cwd = stripTrailingSep(active?.cwd);
@@ -130,117 +148,184 @@ window.__ModuleLoader__.load({
       const missing = new Set((active?.missing ?? []).map((p) => stripTrailingSep(p)).filter(Boolean));
       return all.map((r) => ({
         path: r.path,
+        name: baseName(r.path),
         mode: r.mode,
         exists: r.exists,
         main: r.path === mainPath,
         lost: r.mode === "rw" && missing.has(r.path),
+        icon: r.path === mainPath ? "⌂" : r.mode === "rw" ? "✎" : "◻",
       }));
     }
 
-    /* ---------------------------- 纯视图 ---------------------------- */
+    /* ============================== 纯视图 ============================== */
     function ChipView(props) {
-      const { state, open, onClick } = props || {};
+      const { state, open, onClick, innerRef } = props || {};
       return h(
         "button",
         {
           type: "button",
+          ref: innerRef,
           className: `dsw-chip dsw-chip--${state.cls}${open ? " dsw-chip--open" : ""}`,
-          title: state.workspaceName ?? "工作区",
+          title: state.workspaceName ?? "工作区边界",
           onClick,
         },
         h("span", { className: "dsw-chip-dot" }),
-        h("span", { className: "dsw-chip-text" }, state.text),
+        h("span", { className: "dsw-chip-name" }, state.name),
+        h("span", { className: "dsw-chip-n" }, state.text),
+        h("span", { className: "dsw-chip-caret" }, "▾"),
       );
     }
 
-    function RootRowView(row) {
+    function RootRowView(props) {
+      const { row, busy, onSetMode, onReapprove } = props || {};
+      const r = row;
+      const segDisabled = r.main || busy;
       return h(
         "div",
-        { className: `dsw-row${row.lost ? " dsw-row--lost" : ""}` },
-        h("span", { className: `dsw-badge dsw-badge--${row.mode}` }, row.mode === "rw" ? "W" : "R"),
+        { className: "dsw-rrow" },
+        h("div", { className: "dsw-ri" }, r.icon),
         h(
           "div",
-          { className: "dsw-row-main" },
-          h("div", { className: "dsw-row-path" }, row.path),
+          { className: "dsw-rb" },
           h(
             "div",
-            { className: "dsw-row-meta" },
-            row.main ? h("span", { className: "dsw-tag dsw-tag--main" }, "主根") : null,
-            row.lost ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost") : null,
-            !row.exists ? h("span", { className: "dsw-tag dsw-tag--missing-dir" }, "目录不存在") : null,
+            { className: "dsw-rn" },
+            h("span", null, r.name),
+            r.main ? h("span", { className: "dsw-tag dsw-tag--root" }, "主根") : null,
           ),
+          h("div", { className: "dsw-rp", title: r.path }, r.path),
+        ),
+        h(
+          "div",
+          { className: "dsw-ra" },
+          r.lost
+            ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost")
+            : r.mode === "ro"
+              ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读")
+              : h("span", { className: "dsw-tag dsw-tag--w" }, "可写"),
+          !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
+          r.lost && !r.main
+            ? h("button", { type: "button", className: "dsw-linkbtn", disabled: busy, onClick: () => onReapprove?.(r.path) }, "重新批准")
+            : h(
+                "div",
+                { className: "dsw-seg" },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: r.mode === "rw" ? "dsw-on" : "",
+                    disabled: segDisabled,
+                    title: r.mode === "rw" ? "当前可写" : "切到可写（本会话授权）",
+                    onClick: () => onSetMode?.(r.path, "rw"),
+                  },
+                  "W",
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: r.mode === "ro" ? "dsw-on" : "",
+                    disabled: segDisabled,
+                    title: r.mode === "ro" ? "当前只读" : "切到只读（撤销本会话授权）",
+                    onClick: () => onSetMode?.(r.path, "ro"),
+                  },
+                  "R",
+                ),
+              ),
         ),
       );
     }
 
-    function DrawerView(props) {
-      const { active, rows, busy, error, onGrant, onClose } = props || {};
+    function PopView(props) {
+      const { active, rows, busy, error, style, onGrant, onReapprove, onSetMode, onRevokeAll, onClose } = props || {};
       const workspaceId = active?.workspaceId ?? null;
       const missingCount = (active?.missing ?? []).length;
+      const rwCount = (active?.expected ?? []).length;
+      const roCount = (active?.readonly ?? []).length;
+      const total = rwCount + roCount;
+
+      let desc = null;
+      if (workspaceId === null) desc = "当前会话的 cwd 不在任何已登记工作区内。";
+      else if (missingCount > 0) desc = `会话已恢复，授权不继承：\u5df2\u91cd\u5efa ${Math.max(0, rwCount - missingCount)} 个根，\u8fd8\u6709 ${missingCount} 个 lost 需重新批准。`;
+      else desc = "写边界生效中。切换 R/W 立即影响下一次写入，磁盘权限不变。";
+
       return h(
         "div",
-        { className: "dsw-drawer", role: "dialog", "aria-modal": "true" },
-        h("div", { className: "dsw-mask", onClick: onClose }),
+        { className: "dsw-pop", role: "dialog", style },
         h(
           "div",
-          { className: "dsw-panel" },
+          { className: "dsw-pop-hd" },
           h(
             "div",
-            { className: "dsw-hd" },
-            h(
-              "div",
-              { className: "dsw-hd-main" },
-              h("div", { className: "dsw-hd-name" }, active?.workspaceName ?? "未匹配工作区"),
-              h("div", { className: "dsw-hd-id" }, workspaceId ?? "cwd 不在任何已登记工作区"),
-            ),
-            h("button", { type: "button", className: "dsw-close", title: "关闭", onClick: onClose }, "×"),
+            { className: "dsw-pop-title" },
+            h("span", { className: "dsw-pop-mark" }, "◈"),
+            h("span", null, active?.workspaceName ?? "未匹配工作区"),
+            workspaceId !== null ? h("span", { className: "dsw-pop-id" }, `work: ${workspaceId}`) : null,
           ),
+          h("div", { className: "dsw-pop-desc" }, desc),
+        ),
+        h(
+          "div",
+          { className: "dsw-pop-body" },
+          workspaceId === null
+            ? h(
+                "div",
+                { className: "dsw-empty" },
+                "在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后，会话 cwd 命中即自动识别。",
+              )
+            : (rows ?? []).length === 0
+              ? h("div", { className: "dsw-empty" }, "该工作区没有登记任何根目录。")
+              : (rows ?? []).map((row) =>
+                  h(RootRowView, {
+                    key: row.path,
+                    row,
+                    busy,
+                    onSetMode,
+                    onReapprove,
+                  }),
+                ),
+          error ? h("div", { className: "dsw-empty" }, error) : null,
+        ),
+        h(
+          "div",
+          { className: "dsw-pop-ft" },
           h(
             "div",
-            { className: "dsw-body" },
-            workspaceId == null
-              ? h(
-                  "div",
-                  { className: "dsw-empty" },
-                  "当前会话未落在任何已登记工作区。在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后自动识别。",
-                )
-              : (rows ?? []).length === 0
-                ? h("div", { className: "dsw-empty" }, "该工作区没有登记任何根目录。")
-                : h("div", { className: "dsw-rows" }, (rows ?? []).map((r) => h(RootRowView, { key: r.path, ...r }))),
-            missingCount > 0
-              ? h(
-                  "div",
-                  { className: "dsw-banner" },
-                  h("span", { className: "dsw-banner-text" }, `${missingCount} 根未授予 · 一键重授`),
-                )
-              : null,
-            error ? h("div", { className: "dsw-error" }, error) : null,
+            { className: "dsw-pop-hint" },
+            missingCount > 0 ? "lost 根不会静默变可用，需重新批准" : "W = 可写 · R = 只读（磁盘未变）",
           ),
-          h("div", { className: "dsw-hint" }, "已打开的终端/构建进程要重启才拿到权限"),
-          h(
-            "div",
-            { className: "dsw-ft" },
-            h(
-              "button",
-              { type: "button", className: "dsw-grant", disabled: busy, onClick: onGrant },
-              busy ? "授予中…" : "重新授予",
-            ),
-          ),
+          workspaceId === null
+            ? h("button", { type: "button", className: "dsw-btn", onClick: onClose }, "完成")
+            : missingCount > 0
+              ? [
+                  h("button", { key: "cancel", type: "button", className: "dsw-btn", onClick: onClose }, "取消"),
+                  h(
+                    "button",
+                    { key: "grant", type: "button", className: "dsw-btn dsw-btn--primary", disabled: busy, onClick: onGrant },
+                    busy ? "批准中…" : "批准并打开",
+                  ),
+                ]
+              : [
+                  h(
+                    "button",
+                    { key: "revoke", type: "button", className: "dsw-btn dsw-btn--danger", disabled: busy, onClick: onRevokeAll },
+                    "关闭工作区",
+                  ),
+                  h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, "完成"),
+                ],
         ),
       );
     }
 
-    /* ------------------- 模块级 store（胶囊 ↔ 抽屉跨槽位共享） ------------------- */
-    // 胶囊挂在会话标题栏，抽屉挂在 shell.overlay（宿主根层）。
-    // 教训（真机复现）：把 position:fixed 的抽屉渲染在 header slot 里，会被祖先的
-    // transform/overflow 建立包含块，裁成一条空白横条 —— 所以抽屉必须走根层 overlay。
-    const store = { active: null, open: false, busy: false, error: "", loaded: false, subs: new Set() };
+    /* ============================== store ============================== */
+    // 胶囊挂会话标题栏，popover 挂 shell.overlay 根层；两者靠模块级 store 通信。
+    const store = { active: null, open: false, anchor: null, busy: false, error: "", loaded: false, subs: new Set() };
     function emit() {
       for (const fn of store.subs) {
         try {
           fn();
         } catch (e) {
-          /* 订阅方崩溃不影响其他订阅 */
+          /* 单个订阅方崩溃不影响其他订阅 */
         }
       }
     }
@@ -252,8 +337,13 @@ window.__ModuleLoader__.load({
       store.subs.add(fn);
       return () => store.subs.delete(fn);
     }
+    function useStore() {
+      const [, force] = useState(0);
+      useEffect(() => subscribe(() => force((v) => v + 1)), []);
+      return store;
+    }
 
-    /** 取只读快照（返回 active 块；失败返回 null，不抛）。 */
+    /** 只读快照（返回 active 块；失败 null，不抛）。 */
     async function fetchStatus() {
       try {
         const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
@@ -266,7 +356,6 @@ window.__ModuleLoader__.load({
     }
 
     let inFlight = null;
-    /** 读只读快照（并发去重）。 */
     function load() {
       if (inFlight === null) {
         inFlight = (async () => {
@@ -285,17 +374,33 @@ window.__ModuleLoader__.load({
       return inFlight;
     }
 
-    /** 重新授予（= 修复 lost）。 */
-    async function grantAll() {
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      });
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (e) {
+        data = null;
+      }
+      if (!res.ok && res.status !== 207) {
+        throw new Error(data?.error ?? `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    /** 批准 / 重新授予：单根或全部（body.path 省略 = 全部）。 */
+    async function grant(path) {
       patch({ busy: true, error: "" });
       try {
-        const res = await fetch("/api/dsh-workspaces/grant", {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await postJson("/api/dsh-workspaces/grant", path ? { path } : {});
+        if (data?.failed?.length > 0) {
+          patch({ error: `部分根未授予：${data.failed.map((item) => item.error).join("；")}` });
+        }
         await load();
       } catch (e) {
         patch({ error: `授予失败：${e?.message ?? e}` });
@@ -304,21 +409,61 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 订阅 store；store 是不可变替换式更新，订阅方在 emit 后重渲染。 */
-    function useStore() {
-      const [, force] = useState(0);
-      useEffect(() => subscribe(() => force((v) => v + 1)), []);
-      return store;
+    /** 撤销单根本会话授权（= 切成只读）。 */
+    async function revoke(path) {
+      patch({ busy: true, error: "" });
+      try {
+        await postJson("/api/dsh-workspaces/revoke", { path });
+        await load();
+      } catch (e) {
+        patch({ error: `撤销失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busy: false });
+      }
     }
 
-    // 单例守卫：actions 与 utilities 同时注册时，只让第一个真正挂载的实例渲染，
-    // 避免会话标题左右两侧各出现一枚胶囊。
+    /** 关闭工作区：撤销全部已授予根。 */
+    async function revokeAll() {
+      const granted = (store.active?.granted ?? []).map((item) => item.path).filter(Boolean);
+      patch({ busy: true, error: "" });
+      try {
+        for (const path of granted) {
+          try {
+            await postJson("/api/dsh-workspaces/revoke", { path });
+          } catch (e) {
+            /* 单根失败不阻断其余 */
+          }
+        }
+        await load();
+      } finally {
+        patch({ busy: false });
+      }
+    }
+
+    /**
+     * popover 定位：挂在胶囊正下方，右侧/底部越界时回收。
+     * 纯函数，便于 smoke 直接断言。
+     */
+    function positionPop(anchor, viewport) {
+      const W = 392;
+      const gap = 6;
+      const vw = viewport?.width ?? 1024;
+      const vh = viewport?.height ?? 768;
+      const left = Math.max(8, Math.min((anchor?.left ?? 0) - 6, vw - W - 8));
+      const below = (anchor?.bottom ?? 0) + gap;
+      const above = (anchor?.top ?? 0) - gap;
+      const placeAbove = below + 340 > vh && above > 340;
+      return placeAbove
+        ? { position: "fixed", left, bottom: Math.max(8, vh - above), width: W, maxHeight: Math.max(240, above - 16) }
+        : { position: "fixed", left, top: below, width: W, maxHeight: Math.max(240, vh - below - 16) };
+    }
+
+    // 单例守卫：actions 与 utilities 同时注册时只让先挂载的实例渲染，避免出现两枚胶囊。
     let capsuleClaimed = false;
 
-    /* ---------------------------- 胶囊（会话标题栏） ---------------------------- */
-    // 刻意让胶囊自持数据（本地 state + 轮询），不依赖跨槽位订阅：
-    // 真机出现过「抽屉有数据、胶囊停在 idle」——订阅链在 slot 重建时不可靠，
-    // 标题栏徽标正确性比省一次 fetch 重要得多（本地接口，5s 轮询代价可忽略）。
+    /* ============================== 胶囊 ============================== */
+    // 自持数据（本地 state + 5s 轮询）：真机出现过「popover 有数据、胶囊停在 idle」，
+    // 标题栏徽标的正确性比省一次 fetch 重要（本地接口，轮询代价可忽略）。
     function Capsule() {
       const [claim] = useState(() => {
         if (capsuleClaimed) return false;
@@ -326,6 +471,8 @@ window.__ModuleLoader__.load({
         return true;
       });
       const [snap, setSnap] = useState(null);
+      const btnRef = useRef(null);
+      const state = chipState(snap);
 
       useEffect(
         () => () => {
@@ -349,26 +496,40 @@ window.__ModuleLoader__.load({
         };
       }, [claim]);
 
+      const onToggle = useCallback(() => {
+        if (!claim) return;
+        const el = btnRef.current;
+        const rect = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+        const anchor = rect ? { left: rect.left, top: rect.top, bottom: rect.bottom, right: rect.right } : null;
+        patch({ open: !store.open, active: snap ?? store.active, anchor });
+        if (!store.open) load();
+      }, [claim, snap]);
+
       if (!claim) return null;
-      const state = chipState(snap);
       return h(
-        "div",
-        { className: "dsw-host" },
+        React.Fragment,
+        null,
         h("style", null, CSS),
-        h(ChipView, {
-          state,
-          open: store.open,
-          onClick: () => {
-            patch({ open: !store.open, active: snap ?? store.active });
-            if (!store.open) load();
-          },
-        }),
+        h(ChipView, { state, open: store.open, onClick: onToggle, innerRef: btnRef }),
       );
     }
 
-    /* ---------------------------- 抽屉（shell.overlay 根层） ---------------------------- */
-    function DrawerOverlay() {
+    /* ============================== popover（shell.overlay 根层） ============================== */
+    function useViewport() {
+      const [vp, setVp] = useState({ width: 1024, height: 768 });
+      useEffect(() => {
+        if (typeof window === "undefined") return undefined;
+        const read = () => setVp({ width: window.innerWidth, height: window.innerHeight });
+        read();
+        window.addEventListener("resize", read);
+        return () => window.removeEventListener("resize", read);
+      }, []);
+      return vp;
+    }
+
+    function PopOverlay() {
       const state = useStore();
+      const vp = useViewport();
 
       // ESC 关闭。
       useEffect(() => {
@@ -383,7 +544,7 @@ window.__ModuleLoader__.load({
         return undefined;
       }, [state.open]);
 
-      // 打开期间轮询只读快照（契约 §1）。
+      // 打开期间轮询只读快照。
       useEffect(() => {
         if (!state.open) return undefined;
         const timer = setInterval(load, 3000);
@@ -395,18 +556,24 @@ window.__ModuleLoader__.load({
         React.Fragment,
         null,
         h("style", null, CSS),
-        h(DrawerView, {
+        // 透明点击层：点空白处收起（不铺暗色遮罩，与原型一致）。
+        h("div", { className: "dsw-catch", onClick: () => patch({ open: false }) }),
+        h(PopView, {
           active: state.active,
           rows: rootRows(state.active),
           busy: state.busy,
           error: state.error,
-          onGrant: grantAll,
+          style: positionPop(state.anchor, vp),
+          onGrant: () => grant(null),
+          onReapprove: (path) => grant(path),
+          onSetMode: (path, mode) => (mode === "rw" ? grant(path) : revoke(path)),
+          onRevokeAll: revokeAll,
           onClose: () => patch({ open: false }),
         }),
       );
     }
 
-    /* ---------------------------- 注册 ---------------------------- */
+    /* ============================== 注册 ============================== */
     function registerSlot(ctx, slotName, id, Component, order) {
       try {
         const dispose = ctx.slots.inject(slotName, () =>
@@ -425,8 +592,8 @@ window.__ModuleLoader__.load({
           // 主槽：会话标题动作区；回退：右侧 utilities（同组件 + 单例守卫防双显）。
           registerSlot(ctx, "conversation.session.header.actions", "dsh-workspaces", Capsule, 40),
           registerSlot(ctx, "conversation.session.header.utilities", "dsh-workspaces", Capsule, 40),
-          // 抽屉：宿主根层 overlay，避免被 header 的包含块裁切。
-          registerSlot(ctx, "shell.overlay", "dsh-workspaces.drawer", DrawerOverlay, 60),
+          // popover：宿主根层，位置由胶囊 rect 计算，避免 header 包含块裁切。
+          registerSlot(ctx, "shell.overlay", "dsh-workspaces.pop", PopOverlay, 60),
         ];
         return function () {
           for (let i = 0; i < disposers.length; i++) {
@@ -438,8 +605,20 @@ window.__ModuleLoader__.load({
           }
         };
       },
-      // 测试钩子：纯状态机 + 纯视图 + store（smoke 假 React 直驱三态与抽屉标记）。
-      __testViews: { chipState, rootRows, ChipView, RootRowView, DrawerView, Capsule, DrawerOverlay, CSS, store, patch, load },
+      __testViews: {
+        chipState,
+        rootRows,
+        positionPop,
+        ChipView,
+        RootRowView,
+        PopView,
+        Capsule,
+        PopOverlay,
+        CSS,
+        store,
+        patch,
+        load,
+      },
     };
   },
 });

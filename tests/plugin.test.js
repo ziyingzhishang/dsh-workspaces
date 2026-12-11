@@ -42,7 +42,11 @@ function fakeCtx({ services = {}, declared = new Set() } = {}) {
 
 test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/created 监听（闸门关）", () => {
   const previous = process.env.DSH_WORKSPACES_PROBE;
-  delete process.env.DSH_WORKSPACES_PROBE;
+  const previousGate = process.env.DSH_WORKSPACES_GATE;
+  // 闸门文件在开发机上可能真实存在（~/.dsh/workspaces/probe.on）→ 显式指向不存在的路径，
+  // 让「闸门关」用例不依赖开发机状态。
+  process.env.DSH_WORKSPACES_PROBE = "0";
+  process.env.DSH_WORKSPACES_GATE = "/nonexistent/dsh-workspaces-probe.on";
   const ctx = fakeCtx();
   const dispose = applyMain(ctx);
   assert.deepEqual(ctx.registered.tools.map((t) => t.name), ["ws_workspace", "ws_status"]);
@@ -61,6 +65,9 @@ test("主插件 apply：注册 ws_status 工具 + 3 条只读路由 + agent/crea
   assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
   assert.equal(typeof dispose, "function");
   if (previous !== undefined) process.env.DSH_WORKSPACES_PROBE = previous;
+  else delete process.env.DSH_WORKSPACES_PROBE;
+  if (previousGate !== undefined) process.env.DSH_WORKSPACES_GATE = previousGate;
+  else delete process.env.DSH_WORKSPACES_GATE;
 });
 
 test("主插件 apply：闸门开时同一入口内装配 ws_probe（单入口方案）", () => {
