@@ -2,7 +2,7 @@
 
 把「一个会话 = 一个工作目录」升级为 **一个会话 = 一个多根工作区**：在不改 DSH 源码的前提下，用插件把工作区里声明的多个根目录，按需注册为**当前会话**的可写根。
 
-> 当前版本 **v0.1.0 = P0 探针阶段**：只有 host 半区骨架（注册表 + 只读状态 + 权限边界探针），**没有 UI**，也还不会自动授予写权限。授予逻辑要等 P0 探针把 `registerWritableRoot` 的真实边界测出来再落地。
+> 当前版本 **v0.2.0 = P1 自动授予 + 胶囊/抽屉**：新会话按其 cwd 自动授予所属工作区的 RW 根；`ws_workspace` 工具可查/授/撤；标题旁胶囊 + 工作区抽屉（client 半区）。P0 权限边界已实测，结论见 [docs/P0-RESULTS.md](docs/P0-RESULTS.md)。
 
 ## 为什么
 
@@ -13,16 +13,18 @@ dsh-workspaces 的目标形态：**工作区（workspaces.yaml）声明根与权
 ## 目录
 
 ```
-index.js             Host 装配：ws_status 工具 + 只读路由 + agent/created 绑定当前会话
+index.js             Host 装配：自动授予 + ws_workspace 工具 + 路由 + agent/created 绑定当前会话
+client.js            Client 半区：标题旁工作区胶囊 + 工作区抽屉（A3 形态，plain JS 无构建）
 probe/index.js       P0 探针模块：ws_probe 工具（status / inspect / grant / revoke），由 index.js 在闸门开启时装配
 lib/manifest.js      注册表解析与校验（~/.dsh/workspaces/workspaces.yaml）
 lib/grants.js        GrantLedger：会话级授权台账（记录 + diff），不写盘
+lib/active.js        「当前活跃工作区」解析 + active 块（最长前缀匹配 / expected / missing / lost）
 lib/probe.js         探针逻辑：会话解析、目录预检、服务形状、grant/revoke 执行、渲染
-lib/routes.js        只读 HTTP 路由：/api/dsh-workspaces/{status,registry,path}
+lib/routes.js        HTTP 路由：/api/dsh-workspaces/{status,registry,path,grant,revoke}（契约见 docs/P1-CONTRACT.md）
 lib/sdk.js           供后续 client 半区使用的占位 SDK（当前未启用）
 cordis.patch.yml     bundle patch：单入口（探针由主插件按闸门自行装配）
-tests/               node:test 单测（29 项，零外部依赖）
-docs/                DESIGN（接缝与决策）· P0-PROBE-RUNBOOK（实测步骤）· P0-RESULTS（待填）
+tests/               node:test 单测（38 项，零外部依赖）
+docs/                DESIGN（接缝与决策）· P0-RESULTS（实测结论）· P1-CONTRACT（host↔client 契约）
 ```
 
 ## 安装（本机 profile）
@@ -49,13 +51,15 @@ pnpm add "link:/path/to/dsh-workspaces"
 
 ## 用法
 
-### ws_status（只读，随插件启用）
+### ws_workspace（随插件启用）
 
 ```
-ws_status()
+ws_workspace({ action: "status" })            # 当前工作区 / 各根 / 授予状态 / lost
+ws_workspace({ action: "grant" })             # 授予当前工作区全部 RW 根（= 重新授予 / 修复 lost）
+ws_workspace({ action: "revoke", path: "/abs/root" })   # 撤销单个根
 ```
 
-输出注册表路径、工作区与根（RW/RO）、当前会话已授予的可写根、以及「待授予 / 已授予 / 额外」的差异表。
+`ws_status()` 保留为 `action=status` 的只读别名。授予只对**本会话**生效：resume、fork、子 agent 都要各自重新授予（P0 实测），这也正是 UI 里 `lost` 徽标的来源。
 
 ### ws_probe（P0 探针，需开闸）
 

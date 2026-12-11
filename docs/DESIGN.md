@@ -41,9 +41,9 @@ workspaces.yaml ──► lib/manifest.js ──► (工作区 / 根 / 校验错
 
 | 版本 | 内容 | 依赖 |
 |---|---|---|
-| v0.1（当前） | host 骨架：注册表、`ws_status`、只读路由、P0 探针 | — |
-| v0.2 | 授予策略（按需授予 / 重授权提示 / 越界拦截复用原生审批卡）+ client 半区（标题胶囊 + 抽屉，A3 形态） | P0 结论 |
-| v0.3 | 多工作区切换、根级 RW/RO 校验、审计面 | v0.2 |
+| v0.1（已交付） | host 骨架：注册表、`ws_status`、只读路由、P0 探针 | — |
+| v0.2（当前） | 会话级自动授予 + `ws_workspace`（status/grant/revoke）+ grant/revoke 路由 + client 半区（标题胶囊 + 抽屉，A3 形态） | P0 结论 ✅ |
+| v0.3（next） | 工作区切换（多工作区并存时不猜）、根级 RW/RO 校验（ro 根误写拦截）、审计面（授予/撤销时间线） | v0.2 |
 
 ## P0 结论已回填（详见 [P0-RESULTS.md](P0-RESULTS.md)）
 
