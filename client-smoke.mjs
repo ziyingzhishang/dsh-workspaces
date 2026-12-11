@@ -19,6 +19,7 @@ await import(new URL("./client.js", import.meta.url).href);
 const hStub = (type, props, ...children) => ({ type, props: props || {}, children });
 const reactStub = {
   createElement: hStub,
+  Fragment: "Fragment",
   useState: (v) => [typeof v === "function" ? v() : v, () => {}],
   useEffect: () => {},
   useCallback: (fn) => fn,
@@ -48,7 +49,7 @@ function flattenText(node, out = []) {
   return out;
 }
 
-const { chipState, rootRows, DrawerView } = clientExports.__testViews;
+const { chipState, rootRows, DrawerView, DrawerOverlay, store, patch } = clientExports.__testViews;
 
 /* ====================== [1] 模块形状 + 槽位 + CSS 卫生 ====================== */
 {
@@ -65,7 +66,11 @@ const { chipState, rootRows, DrawerView } = clientExports.__testViews;
   const names = slotRegs.map((s) => s.reg?.name);
   const actions = slotRegs.find((s) => s.reg?.name === "conversation.session.header.actions");
   const utilities = slotRegs.find((s) => s.reg?.name === "conversation.session.header.utilities");
-  const slotsOk = actions?.reg?.id === "dsh-workspaces" && utilities?.reg?.id === "dsh-workspaces";
+  const overlay = slotRegs.find((s) => s.reg?.name === "shell.overlay");
+  const slotsOk =
+    actions?.reg?.id === "dsh-workspaces" &&
+    utilities?.reg?.id === "dsh-workspaces" &&
+    overlay?.reg?.id === "dsh-workspaces.drawer";
 
   const TOKEN_WHITELIST = new Set([
     "label-primary", "label-secondary", "label-tertiary", "label-caption", "label-on-color",
@@ -141,6 +146,46 @@ const { chipState, rootRows, DrawerView } = clientExports.__testViews;
   missing.length === 0 && hasW && mainOk
     ? ok("[3] 抽屉渲染标记齐全（工作区名 / W·R 徽标 / 主根 / 存在性 / 黄条 / 重新授予 / 重启提示）")
     : fail(`[3] 缺标记=${JSON.stringify(missing)} W/R=${hasW} 主根判定=${mainOk}`);
+}
+
+/* ====================== [4] store 接线：胶囊 ↔ 抽屉（跨槽位同步 + 关闭清理） ====================== */
+{
+  // 未打开时 overlay 不渲染；patch({open:true}) 后渲染抽屉；关闭后回到 null。
+  const closed = DrawerOverlay();
+  patch({ open: false, active: null, busy: false, error: "", loaded: true });
+  const closedAgain = DrawerOverlay();
+  patch({
+    open: true,
+    active: {
+      workspaceId: "ai-unified",
+      workspaceName: "AI 统一",
+      cwd: "/Users/xudong/Documents/04_AI_Space/AI 统一",
+      expected: [{ path: "/Users/xudong/Documents/04_AI_Space/AI 统一", exists: true }],
+      readonly: [],
+      granted: [],
+      missing: ["/Users/xudong/Documents/04_AI_Space/AI 统一"],
+      extra: [],
+      lost: true,
+    },
+    loaded: true,
+  });
+  const openTree = DrawerOverlay();
+  let openText = "";
+  try {
+    renderAll(openTree, "overlay");
+    openText = flattenText(openTree).join(" | ");
+  } catch (e) {
+    fail(`[4] 打开态抽屉渲染抛错: ${e.message}`);
+  }
+  const emptyWhenClosed = closed === null && closedAgain === null;
+  const openShowsDrawer = openTree !== null && openText.includes("AI 统一") && openText.includes("1 根未授予");
+  // store 打开态与胶囊共享：胶囊文案应进入警示态
+  const chip = chipState(store.active);
+  const chipWarn = chip.cls === "warn" && chip.text === "0/1 根 · 1 lost";
+  patch({ open: false });
+  emptyWhenClosed && openShowsDrawer && chipWarn
+    ? ok(`[4] store 接线：关闭态不渲染 / 打开态渲染抽屉 / 胶囊同步为「${chip.text}」`)
+    : fail(`[4] closed=${emptyWhenClosed} open=${openShowsDrawer} chip=${chip.cls}/${chip.text}`);
 }
 
 /* ---------- 收尾 ---------- */

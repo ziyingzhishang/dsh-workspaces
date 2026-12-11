@@ -230,12 +230,82 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /* ---------------------------- 有状态组件（注册进 slot） ---------------------------- */
+    /* ------------------- 模块级 store（胶囊 ↔ 抽屉跨槽位共享） ------------------- */
+    // 胶囊挂在会话标题栏，抽屉挂在 shell.overlay（宿主根层）。
+    // 教训（真机复现）：把 position:fixed 的抽屉渲染在 header slot 里，会被祖先的
+    // transform/overflow 建立包含块，裁成一条空白横条 —— 所以抽屉必须走根层 overlay。
+    const store = { active: null, open: false, busy: false, error: "", loaded: false, subs: new Set() };
+    function emit() {
+      for (const fn of store.subs) {
+        try {
+          fn();
+        } catch (e) {
+          /* 订阅方崩溃不影响其他订阅 */
+        }
+      }
+    }
+    function patch(next) {
+      Object.assign(store, next);
+      emit();
+    }
+    function subscribe(fn) {
+      store.subs.add(fn);
+      return () => store.subs.delete(fn);
+    }
+
+    let inFlight = null;
+    /** 读只读快照（并发去重）。 */
+    function load() {
+      if (inFlight === null) {
+        inFlight = (async () => {
+          try {
+            const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            patch({ active: data?.active ?? null, error: "", loaded: true });
+          } catch (e) {
+            patch({ error: `读取失败：${e?.message ?? e}`, loaded: true });
+          } finally {
+            inFlight = null;
+          }
+        })();
+      }
+      return inFlight;
+    }
+
+    /** 重新授予（= 修复 lost）。 */
+    async function grantAll() {
+      patch({ busy: true, error: "" });
+      try {
+        const res = await fetch("/api/dsh-workspaces/grant", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await load();
+      } catch (e) {
+        patch({ error: `授予失败：${e?.message ?? e}` });
+      } finally {
+        patch({ busy: false });
+      }
+    }
+
+    /** 订阅 store；store 是不可变替换式更新，订阅方在 emit 后重渲染。 */
+    function useStore() {
+      const [, force] = useState(0);
+      useEffect(() => subscribe(() => force((v) => v + 1)), []);
+      return store;
+    }
+
     // 单例守卫：actions 与 utilities 同时注册时，只让第一个真正挂载的实例渲染，
-    // 避免会话 header 左右两侧各出现一枚胶囊。
+    // 避免会话标题左右两侧各出现一枚胶囊。
     let capsuleClaimed = false;
 
-    function Capsule(props) {
+    /* ---------------------------- 胶囊（会话标题栏） ---------------------------- */
+    function Capsule() {
+      const state0 = useStore();
       const [claim] = useState(() => {
         if (capsuleClaimed) return false;
         capsuleClaimed = true;
@@ -247,88 +317,73 @@ window.__ModuleLoader__.load({
         },
         [claim],
       );
-
-      const [active, setActive] = useState(null);
-      const [open, setOpen] = useState(false);
-      const [busy, setBusy] = useState(false);
-      const [error, setError] = useState("");
-
-      const load = useCallback(async () => {
-        try {
-          const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          setActive(data?.active ?? null);
-          setError("");
-        } catch (e) {
-          setError(`读取失败：${e?.message ?? e}`);
-        }
-      }, []);
-
-      const toggle = useCallback(() => {
-        setOpen((prev) => {
-          const next = !prev;
-          if (next) load();
-          return next;
-        });
-      }, [load]);
-
-      // 抽屉打开时轮询只读快照（契约 §1）。
+      // 挂载即取一次快照（不只等点开），这样 lost 徽标在标题栏就能看见。
       useEffect(() => {
-        if (!open) return undefined;
-        const timer = setInterval(load, 3000);
-        return () => clearInterval(timer);
-      }, [open, load]);
+        if (claim && !state0.loaded) load();
+      }, [claim, state0.loaded]);
+
+      if (!claim) return null;
+      const state = chipState(state0.active);
+      return h(
+        "div",
+        { className: "dsw-host" },
+        h("style", null, CSS),
+        h(ChipView, {
+          state,
+          open: state0.open,
+          onClick: () => {
+            patch({ open: !state0.open });
+            if (!state0.open) load();
+          },
+        }),
+      );
+    }
+
+    /* ---------------------------- 抽屉（shell.overlay 根层） ---------------------------- */
+    function DrawerOverlay() {
+      const state = useStore();
 
       // ESC 关闭。
       useEffect(() => {
-        if (!open) return undefined;
+        if (!state.open) return undefined;
         const onKey = (e) => {
-          if (e?.key === "Escape") setOpen(false);
+          if (e?.key === "Escape") patch({ open: false });
         };
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
           window.addEventListener("keydown", onKey);
           return () => window.removeEventListener("keydown", onKey);
         }
         return undefined;
-      }, [open]);
+      }, [state.open]);
 
-      const grant = useCallback(async () => {
-        setBusy(true);
-        setError("");
-        try {
-          const res = await fetch("/api/dsh-workspaces/grant", {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: "{}",
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          await load();
-        } catch (e) {
-          setError(`授予失败：${e?.message ?? e}`);
-        } finally {
-          setBusy(false);
-        }
-      }, [load]);
+      // 打开期间轮询只读快照（契约 §1）。
+      useEffect(() => {
+        if (!state.open) return undefined;
+        const timer = setInterval(load, 3000);
+        return () => clearInterval(timer);
+      }, [state.open]);
 
-      if (!claim) return null;
-      const state = chipState(active);
-      const rows = rootRows(active);
+      if (!state.open) return null;
       return h(
-        "div",
-        { className: "dsw-host" },
+        React.Fragment,
+        null,
         h("style", null, CSS),
-        h(ChipView, { state, open, onClick: toggle }),
-        open ? h(DrawerView, { active, rows, busy, error, onGrant: grant, onClose: () => setOpen(false) }) : null,
+        h(DrawerView, {
+          active: state.active,
+          rows: rootRows(state.active),
+          busy: state.busy,
+          error: state.error,
+          onGrant: grantAll,
+          onClose: () => patch({ open: false }),
+        }),
       );
     }
 
     /* ---------------------------- 注册 ---------------------------- */
-    function registerCapsule(ctx, slotName) {
+    function registerSlot(ctx, slotName, id, Component, order) {
       try {
         const dispose = ctx.slots.inject(slotName, () =>
-          ctx.slots.register({ name: slotName, id: "dsh-workspaces", order: 40 }, Capsule),
+          ctx.slots.register({ name: slotName, id, order }, Component),
         );
         return typeof dispose === "function" ? dispose : () => {};
       } catch (e) {
@@ -339,10 +394,13 @@ window.__ModuleLoader__.load({
     return {
       inject: ["slots"],
       apply(ctx) {
-        const disposers = [];
-        // 主槽：会话标题左侧动作区；回退：右侧 utilities（同组件单例守卫防双显）。
-        disposers.push(registerCapsule(ctx, "conversation.session.header.actions"));
-        disposers.push(registerCapsule(ctx, "conversation.session.header.utilities"));
+        const disposers = [
+          // 主槽：会话标题动作区；回退：右侧 utilities（同组件 + 单例守卫防双显）。
+          registerSlot(ctx, "conversation.session.header.actions", "dsh-workspaces", Capsule, 40),
+          registerSlot(ctx, "conversation.session.header.utilities", "dsh-workspaces", Capsule, 40),
+          // 抽屉：宿主根层 overlay，避免被 header 的包含块裁切。
+          registerSlot(ctx, "shell.overlay", "dsh-workspaces.drawer", DrawerOverlay, 60),
+        ];
         return function () {
           for (let i = 0; i < disposers.length; i++) {
             try {
@@ -353,8 +411,8 @@ window.__ModuleLoader__.load({
           }
         };
       },
-      // 测试钩子：纯状态机与纯视图（smoke 假 React 递归渲染直驱三态 + 抽屉标记）。
-      __testViews: { chipState, rootRows, ChipView, RootRowView, DrawerView, Capsule, CSS },
+      // 测试钩子：纯状态机 + 纯视图 + store（smoke 假 React 直驱三态与抽屉标记）。
+      __testViews: { chipState, rootRows, ChipView, RootRowView, DrawerView, Capsule, DrawerOverlay, CSS, store, patch, load },
     };
   },
 });
