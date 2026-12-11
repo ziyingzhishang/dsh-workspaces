@@ -345,7 +345,7 @@ window.__ModuleLoader__.load({
       // v0.6.3 视觉瘦身：正常态不写说明文字（行本身就是说明），只在「需要用户处理」时给一行提示。
       let desc = null;
       if (missingCount > 0) desc = `${missingCount} 个根待重新批准`;
-      else if (workspaceId === null) desc = unregistered ? "会话边界 · 未登记工作区" : "cwd 不在任何工作区内";
+      else if (workspaceId === null) desc = unregistered ? "会话边界 · 未登记为工作区" : "cwd 不在任何工作区内";
 
       // 底栏只留「添加」与「完成」：逐根移除即可，不做一键全撤。
       // v0.6.2：未登记会话同样给「添加目录」，走 /add-temp 只授本会话（不写覆盖层）。
@@ -375,7 +375,13 @@ window.__ModuleLoader__.load({
           { className: "dsw-pop-hd" },
           h(
             "div",
-            { className: "dsw-pop-title", title: workspaceId !== null ? `工作区 id：${workspaceId}` : "会话实时边界" },
+            {
+              className: "dsw-pop-title",
+              title:
+                workspaceId !== null
+                  ? `工作区 id：${workspaceId}${active?.origin ? ` · 来源 ${active.origin}` : ""}`
+                  : "会话实时边界：把该 cwd 建成 DSH 项目（或在 workspaces.yaml 声明）后，即可用 W/R 与子代理继承完整管理",
+            },
             h("span", null, active?.workspaceName ?? "未匹配工作区"),
           ),
           h("div", { className: "dsw-pop-desc" }, desc),
@@ -391,9 +397,9 @@ window.__ModuleLoader__.load({
                 "div",
                 { className: "dsw-empty" },
                 unregistered
-                  ? "会话边界来自 cwd，无需登记；要让改动持久生效，写进 ~/.dsh/workspaces/workspaces.yaml。"
+                  ? "会话边界来自 cwd。把它建成 DSH 项目（或在 workspaces.yaml 声明）后，这里就会变成可管理的根列表。"
                   : workspaceId === null
-                    ? "在 ~/.dsh/workspaces/workspaces.yaml 声明工作区后，会话 cwd 命中即自动识别。"
+                    ? "把该目录建成 DSH 项目（或在 workspaces.yaml 声明）后，会话 cwd 命中即自动识别为工作区。"
                     : "该工作区没有登记任何根目录。",
               ),
           error ? h("div", { className: "dsw-empty" }, error) : null,
@@ -548,7 +554,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.6.3";
+    const CLIENT_VERSION = "0.7.0";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {

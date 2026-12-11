@@ -15,7 +15,8 @@
 import { loadRegistry, registryPath } from "./lib/manifest.js";
 import { listGrants, grantRoot, revokeRoot, grantRecord } from "./lib/grants.js";
 import { buildActive, normalizeDir } from "./lib/active.js";
-import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceRoots, upsertRoot, dropRoot, workspaceIdOfRoot } from "./lib/roots.js";
+import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceUniverse, mergeWorkspaceRoots, upsertRoot, dropRoot, workspaceIdOfRoot } from "./lib/roots.js";
+import { listNativeWorkspaces } from "./lib/native.js";
 import { readSettings, writeSettings, normalizeSettings, toRawSettings, upsertInherit, effectiveInherit } from "./lib/settings.js";
 import { sessionsOfWorkspace, shouldAutoGrant, aggregate } from "./lib/scope.js";
 import { registerRoutes } from "./lib/routes.js";
@@ -38,7 +39,15 @@ function readService(ctx, key) {
     const direct = ctx?.[key];
     if (direct !== undefined && direct !== null) return direct;
   } catch {
-    /* 未 inject，落到反射读取 */
+    /* 未 inject 时 ctx.<key> 会抛 "cannot get property X without inject" */
+  }
+  // 正解：DSH 自家的「读可选服务」姿势（与 dsh-relay 等内置插件的 ctx.reflect.get("launchEnvironment") 同款）。
+  // 我们不在 inject 里声明 workspaceRegistry/sandboxPolicy：服务可能缺失，声明了会让插件等它而挂起。
+  try {
+    const viaReflect = ctx?.reflect?.get?.(key, false);
+    if (viaReflect !== undefined && viaReflect !== null) return viaReflect;
+  } catch {
+    /* reflect 不可用（老宿主） */
   }
   try {
     return ctx?.get?.(key);
@@ -52,12 +61,18 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.3`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.7.0`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
+  const native = value?.native ?? {};
+  lines.push(
+    native.available
+      ? `工作区来源: 原生 WorkspaceRegistry ${native.count ?? 0} 个 ∪ YAML/覆盖层（合计 ${(value?.universe ?? []).length} 个）`
+      : `工作区来源: 仅 YAML（原生不可用：${native.error ?? "未知"}）`,
+  );
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
       ? `当前工作区: 未匹配（cwd=${active.cwd ?? "未知"}）`
-      : `当前工作区: ${active.workspaceId} · ${active.workspaceName}（${rootCount} 根，匹配方式 ${active.matchedBy}）`,
+      : `当前工作区: ${active.workspaceId} · ${active.workspaceName}（${rootCount} 根，匹配方式 ${active.matchedBy}${active.origin ? `，来源 ${active.origin}` : ""}）`,
   );
   const rows = active.roots ?? [
     ...(active.expected ?? []).map((root) => ({ ...root, mode: "rw", granted: (active.granted ?? []).some((item) => item.path === root.path) })),
@@ -90,7 +105,10 @@ export function apply(ctx) {
   /** agent/created 捕获的最近活跃根 Agent（工具未带 exec.agent 时的兜底）。 */
   let bound;
   const known = new Map(); // sessionId -> { session, workspaceId }（仅用于诊断，WeakMap 语义在 ledger 里）
-  const services = () => ({ sandboxPolicy: readService(ctx, "sandboxPolicy") });
+  const services = () => ({
+    sandboxPolicy: readService(ctx, "sandboxPolicy"),
+    workspaceRegistry: readService(ctx, "workspaceRegistry"),
+  });
 
   /**
    * v0.6.1：读会话的**实时沙箱边界**（宿主裁决结果，不是我们的期望值）。
@@ -125,12 +143,22 @@ export function apply(ctx) {
     });
   };
 
-  /** 注册表 ∪ 覆盖层 ∪ 设置（v0.4：设置含子代理继承开关）。 */
+  /**
+   * 工作区全集 = 原生 WorkspaceRegistry ∪ YAML 声明 ∪ 覆盖层 ∪ 设置（v0.7）。
+   * 原生列表每次现读：用户在 GUI 里新建/改名项目后，下一次快照就能看到（list() 是内存同步读，代价可忽略）。
+   */
   const merged = () => {
     const registry = loadRegistry();
     const manual = readManual();
     const settings = readSettings();
-    return { registry, manual, settings, workspaces: mergeWorkspaces(registry.workspaces, manual.map) };
+    const native = listNativeWorkspaces(readService(ctx, "workspaceRegistry"));
+    return {
+      registry,
+      manual,
+      settings,
+      native,
+      workspaces: mergeWorkspaceUniverse({ native: native.workspaces, yaml: registry.workspaces, manual: manual.map }),
+    };
   };
 
   // ── v0.4 工作区扇出 ────────────────────────────────────────────────────
@@ -202,7 +230,7 @@ export function apply(ctx) {
 
   /** 只读快照：注册表 + 覆盖层 + 当前会话持有情况 + active 块。 */
   const snapshot = (session) => {
-    const { registry, manual, settings, workspaces } = merged();
+    const { registry, manual, settings, native, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
     // 兜底同 addTemporary：宿主没有 sandboxPolicy.resolve 时（老版本/单测替身），
     // 用本会话授予台账当边界，保证「授了就有行」；有实时边界时 activeOf 会优先用宿主裁决结果。
@@ -230,6 +258,17 @@ export function apply(ctx) {
       registryPath: registry.path,
       registryExists: registry.exists,
       workspaces: registry.workspaces,
+      // v0.7：工作区真相来源。available=false 表示宿主没挂 @deepseek-ai/dsh-workspace，
+      // 此时插件退回「只认 YAML」的老行为（界面会显示「未登记工作区」）。
+      native: { available: native.available, error: native.error, count: native.workspaces.length },
+      universe: workspaces.map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        nativeId: workspace.nativeId ?? null,
+        origin: workspace.origin ?? "yaml",
+        sessions: (workspace.sessionIds ?? []).length,
+        roots: (workspace.roots ?? []).map((root) => ({ path: root.path, mode: root.mode })),
+      })),
       manualPath: manual.path,
       manualExists: manual.exists,
       manualErrors: manual.errors,
@@ -306,9 +345,9 @@ export function apply(ctx) {
 
   /** 解析某个根属于哪个工作区（合并后最长前缀优先）；workspace 取注册表原始对象，供合并覆盖层。 */
   const locate = (path) => {
-    const { registry, manual, workspaces } = merged();
+    const { manual, workspaces } = merged();
     const id = workspaceIdOfRoot(workspaces, manual.map, path);
-    const workspace = id === null ? null : registry.workspaces.find((item) => item.id === id) ?? null;
+    const workspace = id === null ? null : workspaces.find((item) => item.id === id) ?? null;
     return { id, workspace, manual };
   };
 
@@ -934,7 +973,10 @@ export function apply(ctx) {
         "Writes outside these roots are blocked; the harness asks the user at that moment, and an approved outside directory is granted for this session only.",
         "Use ws_workspace(action=status) for the live view; ws_workspace(action=grant) re-grants lost roots; action=setmode changes rw/ro.",
       );
-      return lines.join("\n");
+      if (active.workspaceId === null || active.workspaceId === undefined) {
+    lines.push("提示: cwd 不在任何工作区 → 抽屉按「会话实时边界」显示；把该目录建为 DSH 项目（或写进 workspaces.yaml）后就能用 W/R 与子代理继承。");
+  }
+  return lines.join("\n");
     } catch {
       return "";
     }

@@ -401,7 +401,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   // 行必须真的画出来（缺陷①：只计数不出行）；审批根给「收回」，会话边界根给「会话边界」标注。
   const popTitles = collectAttrs(pop, "title");
   const popOk =
-    popText.includes("会话边界 · 未登记工作区") &&
+    popText.includes("会话边界 · 未登记为工作区") &&
     popTitles.some((t) => t.includes("收回本会话")) &&
     popTitles.includes("/tmp/approved");
 

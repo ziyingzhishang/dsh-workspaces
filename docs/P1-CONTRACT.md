@@ -81,9 +81,11 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 
 ```jsonc
 {
-  "workspaceId": "eco",              // null = 当前 cwd 不落在任何已登记工作区
+  "workspaceId": "eco",              // null = 当前 cwd 不落在任何工作区（原生 ∪ YAML ∪ 覆盖层）
   "workspaceName": "生态设计项目",     // v0.6.1：未登记时退化为 cwd 末段（对话框标题里不再出现「工作区」占位）
-  "matchedBy": "primary",            // primary（精确主根）| id（工作区 id == cwd 目录名）| none
+  "matchedBy": "primary",            // primary（精确主根）| id（工作区 id == cwd 目录名）| session（v0.7：宿主 attach 的 sessionIds 命中）| none
+  "nativeId": "019ac0f2-…",          // v0.7：命中原生 WorkspaceRegistry 工作区时给宿主 id；来自 YAML/覆盖层则 null
+  "origin": "native",                // v0.7：native | yaml | native+yaml（该工作区数据从哪来）
   "unregistered": false,             // v0.6.1：true = cwd 没登记成工作区（UI 按会话边界显示）
   "boundaryMode": "workspace-write", // v0.6.1：宿主 sandboxPolicy.resolve 的真实模式；null = 服务不可用
   "cwd": "/abs/cwd",
@@ -109,7 +111,16 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 
 `roots[].source`（v0.6.1 四态）：`registry` 工作区声明根 / `manual` 覆盖层新增根 / `session` 会话 cwd 本身（宿主主边界）/ `approval` 越界审批授予的额外根。只有 `session`/`approval` 行带 `revocable` 语义：前者恒 `false`（宿主 cwd 决定，插件撤不掉），后者 `true`（可以 `/revoke-grant` 收回）。
 
-`workspaceId` 判定（v0.4）：`session.cwd` **精确等于**某工作区主根（`roots[0]`）→ `matchedBy: "primary"`；否则退回「工作区 `id` == cwd 目录名」→ `"id"`；仍无 → `null`。覆盖层新增的根只影响根列表，**不参与成员判定**。
+`workspaceId` 判定（v0.7）：**先把三源合并成一个工作区宇宙**（原生 `workspaceRegistry` ∪ YAML 注册表 ∪ 覆盖层），再按顺序匹配：
+
+1. `matchedBy: "session"` — 会话 id 出现在某工作区 `sessionIds` 里（宿主 `attachSession` 的原生归属，最权威；同 cwd 多个工作区时它定归属）。
+2. `matchedBy: "primary"` — `session.cwd` 经**物理路径规范化**（realpath，处理 `/tmp`→`/private/tmp`、`~` 软链）后等于某工作区主根。
+3. `matchedBy: "id"` — 工作区 `id` == cwd 目录名。
+4. 否则 `null`。
+
+合并规则：同一主根（物理路径相等）的原生工作区与 YAML 工作区**合成一个**，`id`/`name`/`roots`（含 `mode`）沿用 YAML（用户手写优先），`nativeId` + `sessionIds` 取原生；原生独有工作区整条并入（`origin: "native"`，`id` = 原生 uuid）；YAML 独有保持 `origin: "yaml"`。`roots` 追加 YAML 声明时可带 `mode: ro`。覆盖层新增的根只影响根列表，**不参与成员判定**。
+
+> v0.7 之前只认 YAML 注册表，于是「新建会话」落在宿主自带的 `default-workspace`（真实可写、原生登记）上会被判成「未登记工作区 → 会话边界」，抽屉里只有主根一行、没有「添加目录」上去的行——真机缺陷，v0.7 用原生合并修掉。
 
 `scope.sessions` 统计同区 live 会话数（root + 子代理），`subagentInherit` 是生效值（工作区覆盖 > 全局），`settingsErrors` 透传设置文件解析错误。
 
@@ -118,9 +129,15 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 ```jsonc
 {
   "settings": { "path": "/Users/me/.dsh/workspaces/settings.yaml", "exists": true,
-                "subagentInherit": true, "workspaces": [{"id":"eco","subagentInherit":false}], "errors": [] }
+                "subagentInherit": true, "workspaces": [{"id":"eco","subagentInherit":false}], "errors": [] },
+  "native": { "available": true, "error": null, "count": 2 },   // v0.7：宿主 workspaceRegistry 探测结果
+  "universe": [ { "id": "u-<uuid>", "name": "default-workspace", "origin": "native",
+                  "nativeId": "u-<uuid>", "sessions": 1, "roots": [{"path": "/abs", "mode": "rw"}] } ],
+  "session": { "id": "…", "cwd": "/abs", "isSubagent": false }   // v0.7：本次请求解析到的会话身份
 }
 ```
+
+`native.available=false` 时只走 YAML（老行为），`native.error` 说明原因（宿主没挂服务 / 未实现 `list()`）；原生接口异常不会让任何路由报错。
 
 `lost`：`missing.length > 0` 且会话存在——即会话恢复后授权丢失，UI 提示重授。`ro` 根永远不会进 `missing`（本来就不该授予）。
 
