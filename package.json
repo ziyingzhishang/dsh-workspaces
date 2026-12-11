@@ -20,7 +20,7 @@
     "lib/*.js"
   ],
   "scripts": {
-    "test": "node --test \"tests/*.test.js\""
+    "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\""
   },
   "dsh": {
     "bundle": {

@@ -19,10 +19,20 @@ export const name = "dsh-workspaces-probe";
 // 反而看不到诊断信息。改用 safeGet 宽容读取，缺失时交由 grantRoot 归一报错。
 export const inject = ["tools"];
 
-/** 宽容读取宿主服务：未 inject 的服务访问会抛错，这里降级为 undefined（fail-open 仅用于诊断）。 */
+/**
+ * 宽容读取宿主服务：未 inject 的服务直接 ctx.<key> 会抛错（"cannot get property X without inject"），
+ * 所以降级到 Cordis 的服务反射 API ctx.get(key)；两条路都不通时返回 undefined（fail-open 仅用于诊断）。
+ * 探针有意不把 sandboxPolicy 写进 inject：宿主缺该服务时插件仍要能加载并如实报告缺失。
+ */
 export function safeGet(ctx, key) {
   try {
-    return ctx?.[key];
+    const direct = ctx?.[key];
+    if (direct !== undefined && direct !== null) return direct;
+  } catch {
+    /* 未 inject，落到下面的反射读取 */
+  }
+  try {
+    return typeof ctx?.get === "function" ? ctx.get(key) : undefined;
   } catch {
     return undefined;
   }
@@ -38,11 +48,17 @@ export function collectServices(ctx) {
   };
 }
 
-/** 探针闸门：放行条件见文件头注释。 */
+/**
+ * 探针闸门：放行条件见文件头注释。
+ * 环境变量优先级：DSH_WORKSPACES_PROBE=1 强开、=0 强关（单测用，避免被真机上的 probe.on 干扰）；
+ * 闸门文件路径可用 DSH_WORKSPACES_GATE 覆盖（默认 ~/.dsh/workspaces/probe.on）。
+ */
 export function probeEnabled() {
   if (process.env.DSH_WORKSPACES_PROBE === "1") return true;
+  if (process.env.DSH_WORKSPACES_PROBE === "0") return false;
   try {
-    return existsSync(join(homedir(), ".dsh/workspaces/probe.on"));
+    const gate = process.env.DSH_WORKSPACES_GATE ?? join(homedir(), ".dsh/workspaces/probe.on");
+    return existsSync(gate);
   } catch {
     return false;
   }

@@ -100,19 +100,27 @@ test("renderStatus：有工作区/有授予/有错误三种行都渲染", () => 
   assert.match(text, /注册表问题/);
 });
 
-test("probeEnabled：默认关闭；环境变量开闸", () => {
+test("probeEnabled：默认关闭；环境变量开闸/强关；闸门文件可覆盖", () => {
   const previous = process.env.DSH_WORKSPACES_PROBE;
+  const previousGate = process.env.DSH_WORKSPACES_GATE;
   delete process.env.DSH_WORKSPACES_PROBE;
+  process.env.DSH_WORKSPACES_GATE = "/nonexistent/probe.on";
   assert.equal(probeEnabled(), false, "默认应关闭（零副作用）");
   process.env.DSH_WORKSPACES_PROBE = "1";
   assert.equal(probeEnabled(), true);
+  process.env.DSH_WORKSPACES_PROBE = "0";
+  assert.equal(probeEnabled(), false, "=0 强关，不被真机闸门文件干扰");
   if (previous === undefined) delete process.env.DSH_WORKSPACES_PROBE;
   else process.env.DSH_WORKSPACES_PROBE = previous;
+  if (previousGate === undefined) delete process.env.DSH_WORKSPACES_GATE;
+  else process.env.DSH_WORKSPACES_GATE = previousGate;
 });
 
 test("探针 apply：未开闸时不注册任何工具/监听", () => {
   const previous = process.env.DSH_WORKSPACES_PROBE;
+  const previousGate = process.env.DSH_WORKSPACES_GATE;
   delete process.env.DSH_WORKSPACES_PROBE;
+  process.env.DSH_WORKSPACES_GATE = "/nonexistent/probe.on";
   const ctx = fakeCtx();
   const dispose = applyProbe(ctx);
   assert.equal(ctx.registered.tools.length, 0);
