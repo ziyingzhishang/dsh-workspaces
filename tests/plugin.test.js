@@ -442,3 +442,54 @@ test("闸门：apply_patch 多目标中只要有越界就弹审批，批准后�
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("v0.6 知情注入：注册 WORKSPACES_BOUNDARY(order 118)，文本含 RW/RO/待授予三态", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-prompt-"));
+  const previousRegistry = process.env.DSH_WORKSPACES_REGISTRY;
+  const previousManual = process.env.DSH_WORKSPACES_MANUAL;
+  try {
+    const rw = path.join(dir, "rw");
+    const ro = path.join(dir, "ro");
+    const pending = path.join(dir, "pending");
+    for (const p of [rw, ro, pending]) fs.mkdirSync(p);
+    const registryFile = path.join(dir, "ws.yaml");
+    fs.writeFileSync(
+      registryFile,
+      `version: 1\nworkspaces:\n  - id: demo\n    name: 演示\n    roots:\n      - path: ${rw}\n        mode: rw\n      - path: ${ro}\n        mode: ro\n      - path: ${pending}\n        mode: rw\n`,
+    );
+    process.env.DSH_WORKSPACES_REGISTRY = registryFile;
+    process.env.DSH_WORKSPACES_MANUAL = path.join(dir, "manual.yaml");
+
+    const contexts = [];
+    const ctx = fakeCtx();
+    ctx.on = (event, handler) => {
+      ctx.registered.events.push({ event, handler });
+      return () => {};
+    };
+    ctx.systemPrompt = { context: (def) => { contexts.push(def); return () => {}; } };
+    Object.defineProperty(ctx, "systemPrompt", { value: ctx.systemPrompt, configurable: true });
+    // 让 bound 指向 demo 工作区的会话：走 agent/created 监听
+    const session = { header: { id: "s-1", cwd: rw } };
+    applyMain(ctx);
+    const created = ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    created({ agent: { session }, source: "test" });
+
+    const boundary = contexts.find((c) => c.name === "WORKSPACES_BOUNDARY");
+    assert.ok(boundary, "必须注册运行期上下文");
+    assert.equal(boundary.order, 118);
+    const text = boundary.text({});
+    assert.match(text, new RegExp(`RW ${rw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.match(text, /RO /);
+    assert.match(text, /rw, not yet granted/);
+    assert.match(text, /ws_workspace\(action=status\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (previousRegistry === undefined) delete process.env.DSH_WORKSPACES_REGISTRY;
+    else process.env.DSH_WORKSPACES_REGISTRY = previousRegistry;
+    if (previousManual === undefined) delete process.env.DSH_WORKSPACES_MANUAL;
+    else process.env.DSH_WORKSPACES_MANUAL = previousManual;
+  }
+});
