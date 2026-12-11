@@ -1,0 +1,30 @@
+{
+  "name": "@local/dsh-workspaces",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.1 为 host 半区骨架：工作区注册表、只读状态工具 ws_status、只读路由与 P0 权限边界探针。",
+  "exports": {
+    ".": "./index.js",
+    "./probe": "./probe/index.js",
+    "./lib/sdk": "./lib/sdk.js",
+    "./lib/manifest": "./lib/manifest.js",
+    "./lib/grants": "./lib/grants.js",
+    "./lib/probe": "./lib/probe.js",
+    "./lib/routes": "./lib/routes.js"
+  },
+  "files": [
+    "index.js",
+    "probe/index.js",
+    "cordis.patch.yml",
+    "lib/*.js"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
