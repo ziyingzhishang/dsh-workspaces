@@ -28,8 +28,8 @@ window.__ModuleLoader__.load({
 .dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsw-chip--warn{color:var(--dsw-alias-state-warn-label,#fbbf24);border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsw-chip-text{white-space:nowrap}
-.dsw-mask{position:fixed;inset:0;z-index:2147483000;background:var(--dsw-alias-bg-overlay,rgba(0,0,0,.45))}
-.dsw-panel{position:fixed;top:0;right:0;z-index:2147483001;width:320px;height:100%;background:var(--dsw-alias-bg-base,#151517);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,.35)}
+.dsw-mask{position:fixed;inset:var(--dsh-frame-chrome-top,0px) 0 0;z-index:1000;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42));backdrop-filter:var(--dsw-mask-blur,none)}
+.dsw-panel{position:fixed;top:var(--dsh-frame-chrome-top,0px);right:0;bottom:0;z-index:1001;width:320px;background:var(--dsw-alias-bg-base,#151517);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,.35)}
 .dsw-hd{padding:14px 16px 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06));display:flex;align-items:flex-start}
 .dsw-hd-main{flex:1;min-width:0}
 .dsw-hd-name{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary,#f9fafb)}
@@ -253,6 +253,18 @@ window.__ModuleLoader__.load({
       return () => store.subs.delete(fn);
     }
 
+    /** 取只读快照（返回 active 块；失败返回 null，不抛）。 */
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/dsh-workspaces/status", { credentials: "include" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return data?.active ?? null;
+      } catch (e) {
+        return null;
+      }
+    }
+
     let inFlight = null;
     /** 读只读快照（并发去重）。 */
     function load() {
@@ -304,36 +316,51 @@ window.__ModuleLoader__.load({
     let capsuleClaimed = false;
 
     /* ---------------------------- 胶囊（会话标题栏） ---------------------------- */
+    // 刻意让胶囊自持数据（本地 state + 轮询），不依赖跨槽位订阅：
+    // 真机出现过「抽屉有数据、胶囊停在 idle」——订阅链在 slot 重建时不可靠，
+    // 标题栏徽标正确性比省一次 fetch 重要得多（本地接口，5s 轮询代价可忽略）。
     function Capsule() {
-      const state0 = useStore();
       const [claim] = useState(() => {
         if (capsuleClaimed) return false;
         capsuleClaimed = true;
         return true;
       });
+      const [snap, setSnap] = useState(null);
+
       useEffect(
         () => () => {
           if (claim) capsuleClaimed = false;
         },
         [claim],
       );
-      // 挂载即取一次快照（不只等点开），这样 lost 徽标在标题栏就能看见。
+
       useEffect(() => {
-        if (claim && !state0.loaded) load();
-      }, [claim, state0.loaded]);
+        if (!claim) return undefined;
+        let alive = true;
+        const tick = async () => {
+          const next = await fetchStatus();
+          if (alive) setSnap(next);
+        };
+        tick();
+        const timer = setInterval(tick, 5000);
+        return () => {
+          alive = false;
+          clearInterval(timer);
+        };
+      }, [claim]);
 
       if (!claim) return null;
-      const state = chipState(state0.active);
+      const state = chipState(snap);
       return h(
         "div",
         { className: "dsw-host" },
         h("style", null, CSS),
         h(ChipView, {
           state,
-          open: state0.open,
+          open: store.open,
           onClick: () => {
-            patch({ open: !state0.open });
-            if (!state0.open) load();
+            patch({ open: !store.open, active: snap ?? store.active });
+            if (!store.open) load();
           },
         }),
       );

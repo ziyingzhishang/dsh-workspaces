@@ -74,12 +74,12 @@ const { chipState, rootRows, DrawerView, DrawerOverlay, store, patch } = clientE
 
   const TOKEN_WHITELIST = new Set([
     "label-primary", "label-secondary", "label-tertiary", "label-caption", "label-on-color",
-    "bg-base", "bg-layer-1", "bg-layer-2", "bg-layer-3",
+    "bg-base", "bg-layer-1", "bg-layer-2", "bg-layer-3", "bg-mask-1",
     "border-l1", "border-l2", "border-l3", "border-l4",
     "state-business-primary", "state-business-tertiary", "state-success-primary",
     "state-warn-primary", "state-warn-tertiary", "state-warn-label", "state-warn-secondary",
     "state-error-primary", "state-error-secondary",
-    "button-primary-fill", "button-primary-hover", "interactive-bg-hover", "bg-overlay",
+    "button-primary-fill", "button-primary-hover", "interactive-bg-hover",
   ]);
   const usedTokens = [...new Set([...SRC.matchAll(/--dsw-alias-([a-z0-9-]+)/g)].map((m) => m[1]))];
   const badTokens = usedTokens.filter((t) => !TOKEN_WHITELIST.has(t));
