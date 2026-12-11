@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { runProbe, renderProbe } from "../lib/probe.js";
+import { runProbe, renderProbe, toLosslessJson } from "../lib/probe.js";
 
 export const name = "dsh-workspaces-probe";
 // 注意：只 inject tools。sandboxPolicy 不写进 inject —— 探针的存在意义之一恰恰是
@@ -118,7 +118,8 @@ export function apply(ctx) {
     },
     execute: async (args, exec) => {
       try {
-        return runProbe(args?.action, args ?? {}, { ctx, services: collectServices(ctx), exec, bound });
+        // 输出必须是无损 JSON：剔除 undefined/函数，否则宿主报 "value is not lossless JSON" 吞掉真实结论。
+        return toLosslessJson(runProbe(args?.action, args ?? {}, { ctx, services: collectServices(ctx), exec, bound }));
       } catch (error) {
         return { ok: false, action: args?.action, error: `探针内部异常：${error?.message ?? error}` };
       }
