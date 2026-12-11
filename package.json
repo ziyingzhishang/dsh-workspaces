@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.5：会话级解析（GUI 传 sessionId，host 换回同一 Session 对象再读状态/扇出）。",

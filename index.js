@@ -19,6 +19,7 @@ import { readManual, writeManual, mergeWorkspaces, mergeWorkspaceRoots, upsertRo
 import { readSettings, writeSettings, normalizeSettings, toRawSettings, upsertInherit, effectiveInherit } from "./lib/settings.js";
 import { sessionsOfWorkspace, shouldAutoGrant, aggregate } from "./lib/scope.js";
 import { registerRoutes } from "./lib/routes.js";
+import { diag } from "./lib/diag.js";
 import { guardAddPath } from "./lib/safety.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
@@ -428,17 +429,69 @@ export function apply(ctx) {
    * Session 对象身份入账（WeakMap），必须换回同一个对象才能读到 granted/lost，
    * 也才能对「你正在看的那个会话」执行扇出（v0.5）。
    */
+  /**
+   * 会话身份键归一（v0.5.1）。
+   * 为什么要归一：浏览器 slot 给的 sessionId 与 DSH 内部 session.header.id 未必同一个键
+   * （GUI 会话键可能是 agent id / conversation id / 带前缀的形态）。真机失败正是这种情况，
+   * 所以匹配前先剥掉常见类型前缀再比，避免「键名不同 → 一律解析失败 → 永远回落绑定会话」。
+   */
+  const normalizeId = (value) => {
+    let text = typeof value === "string" ? value.trim().toLowerCase() : "";
+    if (text === "") return "";
+    // 只剥「类型前缀 + 分隔符」（session:xxx / agent-yyy），不碰普通 id；
+    // 连剥多层以兼容 "session:agent-abc" 这类套娃键。
+    for (let depth = 0; depth < 3; depth += 1) {
+      const next = text.replace(/^(?:sess(?:ion)?|agent|conv(?:ersation)?|thread|chat)[-_:/]+/, "");
+      if (next === text) break;
+      text = next;
+    }
+    return text;
+  };
+
+  /** 一个会话可能被宿主用哪个键指向（多键匹配，命中任一即同一会话）。 */
+  const idKeysOf = (session) =>
+    [
+      session?.header?.id,
+      session?.id,
+      session?.header?.agentId,
+      session?.header?.conversationId,
+      session?.header?.threadId,
+      session?.agent?.id,
+      session?.agentId,
+    ].filter((key) => typeof key === "string" && key.trim() !== "");
+
+  /** agent 条目上的键（agents.list() 可能返回 agent 包裹对象，其 id 才是 GUI 会话键）。 */
+  const keysOfAgent = (agent) => {
+    const session = agent?.session ?? agent;
+    return [...idKeysOf(session), agent?.id, agent?.agentId, agent?.conversationId, agent?.threadId].filter(
+      (key) => typeof key === "string" && key.trim() !== "",
+    );
+  };
+
   const sessionById = (requestedId) => {
-    const target = typeof requestedId === "string" ? requestedId.trim() : "";
+    const target = normalizeId(requestedId);
     if (target === "") return undefined;
     for (const agent of agentList()) {
       const session = agent?.session ?? agent;
-      if (session?.header?.id === target) return session;
+      for (const key of keysOfAgent(agent)) {
+        if (normalizeId(key) === target) {
+          // v0.5.1 诊断：命中的是哪个键（判 GUI 会话键与 header.id 的关系）。
+          diag("byId-match", { requested: requestedId, matchedBy: key, headerId: session?.header?.id ?? null, via: "agents" });
+          return session;
+        }
+      }
     }
     try {
       const store = readService(ctx, "sessions");
-      const session = typeof store?.get === "function" ? store.get(target) : undefined;
-      if (session !== undefined && session !== null && typeof session === "object") return session;
+      if (typeof store?.get === "function") {
+        for (const key of [requestedId, target]) {
+          const session = store.get(key);
+          if (session !== undefined && session !== null && typeof session === "object") {
+            diag("byId-match", { requested: requestedId, matchedBy: key, headerId: session?.header?.id ?? null, via: "sessions" });
+            return session;
+          }
+        }
+      }
     } catch {
       /* 历史会话读不到（或 store 未就绪）→ 交给 bound 兜底 */
     }
@@ -500,6 +553,8 @@ export function apply(ctx) {
       if (previous !== undefined && previous !== session) known.delete(previous.header?.id);
     }
     known.set(session.header?.id ?? String(Math.random()), { session, at: new Date().toISOString() });
+    // v0.5.1 诊断：切会话时 bound 是否被改写（判「胶囊不跟随」是不是只因 bound 未更新）。
+    diag("agent-created", { id: session.header?.id ?? null, cwd: session.header?.cwd ?? null, isRoot, source: source ?? null, bound: bound?.session?.header?.id ?? null });
     // 自动授予：新会话自己需要一次（P0 实测：授权不继承）；子代理是否自动继承由工作区设置决定。
     // 纪律：这里的序列监听器若抛错会阻断建会话/恢复会话，故 autoGrant 内部全量 catch，外层再兜一层。
     try {
@@ -589,7 +644,29 @@ export function apply(ctx) {
     execute: async (_args, exec) => snapshot(resolveSession(exec)),
   });
 
+  /**
+   * v0.5.1 诊断面：宿主侧「按 id 能看见哪些会话」。用于区分病因 (a) 请求没带 id 与
+   * 病因 (b) 带了但解析不到——只有 debug.on 存在时才会被写入日志。
+   */
+  const diagInfo = () => {
+    try {
+      const agents = agentList().map((agent) => {
+        const session = agent?.session ?? agent;
+        return {
+          headerId: session?.header?.id ?? null,
+          keys: keysOfAgent(agent),
+          agentId: agent?.id ?? null,
+          cwd: session?.header?.cwd ?? null,
+        };
+      });
+      return { bound: bound?.session?.header?.id ?? null, agents: agents.slice(0, 12), agentCount: agents.length };
+    } catch {
+      return null;
+    }
+  };
+
   const disposeRoutes = registerRoutes(ctx, {
+    diagInfo,
     getBound: () => bound,
     snapshot,
     ensureFor,

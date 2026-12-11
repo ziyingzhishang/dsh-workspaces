@@ -163,3 +163,27 @@ test("非 live 会话：sessionId 能经宿主 sessions 服务换回对象（历
     assert.equal(body.active.cwd, f.wsB);
   });
 });
+
+test("多键解析：GUI 给的 sessionId 是 agent id（≠ header.id）时也能换回同一会话", async () => {
+  const f = fixture();
+  // 真机形态：agents.list() 给的是 agent 对象，agent.id 才是 GUI 会话键，session.header.id 是内部 id。
+  f.agents.push({ id: "agent-key-1", session: { header: { id: "S-internal-1", cwd: f.wsA, origin: "user" } } });
+  await withEnv(ENV(f), async () => {
+    apply(f.ctx);
+    const onCreated = f.ctx.registered.events.find((e) => e.event === "agent/created").handler;
+    onCreated({ agent: { session: f.agents[0].session }, source: "root" });
+    const route = (path) => f.ctx.registered.routes.find((r) => r.path === `/api/dsh-workspaces/${path}`);
+    const get = async (session) =>
+      (await route("status").fetch({ url: `http://127.0.0.1/api/dsh-workspaces/status?session=${session}` })).json();
+
+    const byAgentId = await get("agent-key-1");
+    assert.equal(byAgentId.active.workspaceId, "a", "agent.id → 同一会话");
+    assert.equal(byAgentId.session.id, "S-internal-1", "快照里回的是内部 header.id");
+
+    const byInternalId = await get("S-internal-1");
+    assert.equal(byInternalId.active.workspaceId, "a", "内部 id 仍然可用（向后兼容）");
+
+    const byPrefixed = await get(encodeURIComponent("session:agent-key-1"));
+    assert.equal(byPrefixed.active.workspaceId, "a", "带类型前缀的键归一后也能命中");
+  });
+});

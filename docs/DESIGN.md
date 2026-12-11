@@ -43,6 +43,8 @@ workspaces.yaml ──► lib/manifest.js ──► (工作区 / 根 / 校验错
 
 11. **状态必须按「你正在看的那个会话」解析（v0.5）。** 抽屉挂 `conversation.session.header.utilities`，宿主只传 sessionId 字符串；账本按 Session 对象身份入账，若一律用绑定会话，切到别的会话就会看到错误的工作区与 lost 徽标（甚至把授权扇到错的工作区）。解析链：exec 会话 → live 列表 → 宿主 `sessions.get(id)` → 绑定会话；未知 id 回落而不报错，兼容老客户端。
 
+12. **id 匹配要多键 + 归一，不能假设 GUId 的 sessionId 等于 `header.id`（v0.5.1）。** 真机验证发现 v0.5 的胶囊在切换会话后仍显示旧状态：单键（`header.id`）匹配在 `agents.list()` 返回 agent 包裹对象时全部落空，于是每次都回落绑定会话。改为多键匹配（`header.id`/`session.id`/`agentId`/`conversationId`/`threadId`/`agent.id`）并把 `session:`、`agent-` 之类类型前缀归一掉；同时客户端每个请求带 `cv`/`prop` 自证参数、host 在 `debug.on` 存在时把「请求 URL / 解析结果 / 宿主可见键」落 `diag.log`——把「客户端没拿到 id」与「拿到了但解析不到」从猜测题改成判读题。
+
 ## 版本规划
 
 | 版本 | 内容 | 依赖 |
@@ -52,6 +54,7 @@ workspaces.yaml ──► lib/manifest.js ──► (工作区 / 根 / 校验错
 | v0.3（已交付） | 根升为一等实体：覆盖层新增根 + `mode` + `W`/`R` 只切模式 + `add/setmode/remove` 路由 + popover 内添加/切换/移除 | v0.2 |
 | v0.4（当前） | 工作区级扇出：写操作覆盖同区全部 live 会话 + 精确主根成员判定 + `settings.yaml` 子代理继承开关（`/inherit`）+ popover 显示 `scope` | v0.3 |
 | v0.5（当前） | 会话级解析：`/status?session=` + 写路由 `body.sessionId`，GUI 切会话即切视图（不再读绑定会话） | v0.4 |
+| v0.5.1（当前） | 会话级解析修正：多键归一匹配 + 客户端 `cv`/`prop` 自证 + `diag.log` 诊断（默认关闭） | v0.5 |
 | v0.6（next） | 工作区切换（多工作区并存时不猜）、ro 根误写拦截（复用原生审批卡）、审计面（授予/撤销时间线） | v0.5 |
 
 ## P0 结论已回填（详见 [P0-RESULTS.md](P0-RESULTS.md)）

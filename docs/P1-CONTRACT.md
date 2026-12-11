@@ -18,7 +18,9 @@ GUI 侧的抽屉挂在 `conversation.session.header.utilities` 上，宿主只�
 
 - `GET /status?session=<sessionId>`：解析该会话的 cwd 出 `active`；省略 = 回落插件绑定的会话；
 - 写路由（`grant/add/revoke/setmode/remove/inherit`）请求体额外接受 `"sessionId": string`，语义同上；
-- 解析顺序：`exec.agent.session` → `agents.list()` 中 `header.id === sessionId` 的 live 会话 → 宿主 `sessions.get(id)`（历史会话）→ 绑定会话兜底。**未知 id 不报错**，回落绑定会话。
+- 解析顺序：`exec.agent.session` → `agents.list()` 中**多键归一匹配**（`header.id` / `session.id` / `header.agentId` / `header.conversationId` / `header.threadId` / `agent.id` / `agent.agentId`；匹配前剥掉 `session:` / `agent-` 之类类型前缀）→ 宿主 `sessions.get(id)`（历史会话）→ 绑定会话兜底。**未知 id 不报错**，回落绑定会话。
+  - v0.5.1 起因：真机上 GUI 传入的 `sessionId` 与 `session.header.id` 不是同一个键（一个来自 agent 包裹对象），单键匹配一律落空 → 永远回落绑定会话 → 胶囊不跟随切换。多键归一后两者都能命中。
+- 客户端诊断参数（v0.5.1，只读、无副作用）：所有请求带 `cv=<客户端版本>` 与 `prop=1|0`（1 = slot 确实传下了 sessionId）。开启 `~/.dsh/workspaces/debug.on` 后，host 把「原始 URL / requested / resolved / 宿主可见会话键」写入 `~/.dsh/workspaces/diag.log`，用于区分「客户端没拿到 id」与「拿到了但解析不到」。
 
 ## 1. 路由
 

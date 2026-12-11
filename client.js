@@ -465,10 +465,19 @@ window.__ModuleLoader__.load({
     // 对象身份入账。所有请求都带上它，host 侧据此换回「同一个会话」，避免读到绑定会话的旧状态。
     let sessionParam = null;
 
+    // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
+    // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
+    const CLIENT_VERSION = "0.5.1";
+
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
-      if (typeof sessionParam !== "string" || sessionParam === "") return url;
-      return `${url}${url.includes("?") ? "&" : "?"}session=${encodeURIComponent(sessionParam)}`;
+      const sep = url.includes("?") ? "&" : "?";
+      // prop=1/0 是「slot 到底有没有把 sessionId 传下来」的自证：host 诊断日志据此区分
+      // 「客户端没拿到 id」与「拿到了但解析不到」两种病因，不必再靠猜。
+      const hasSession = typeof sessionParam === "string" && sessionParam !== "";
+      const versioned = `${url}${sep}cv=${CLIENT_VERSION}&prop=${hasSession ? 1 : 0}`;
+      if (!hasSession) return versioned;
+      return `${versioned}&session=${encodeURIComponent(sessionParam)}`;
     }
 
     let inFlight = null;
@@ -495,7 +504,7 @@ window.__ModuleLoader__.load({
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...(body ?? {}), sessionId: sessionParam ?? null }),
+        body: JSON.stringify({ ...(body ?? {}), sessionId: sessionParam ?? null, cv: CLIENT_VERSION }),
       });
       let data = null;
       try {
