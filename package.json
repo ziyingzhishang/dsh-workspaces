@@ -22,7 +22,9 @@
     "lib/*.js"
   ],
   "scripts": {
-    "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\""
+    "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\"",
+    "test:client": "node client-smoke.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/routes.js && node --check lib/active.js"
   },
   "dsh": {
     "bundle": {
