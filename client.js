@@ -68,6 +68,8 @@ window.__ModuleLoader__.load({
 .dsw-seg button:disabled{cursor:not-allowed;opacity:.75}
 .dsw-linkbtn{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#3b82f6);font-size:11px;cursor:pointer;padding:2px 0}
 .dsw-linkbtn:hover{text-decoration:underline}
+.dsw-linkbtn--danger{color:var(--dsw-alias-state-error-primary,#ef4444)}
+.dsw-ra-act{display:inline-flex;align-items:center;gap:6px}
 .dsw-btn{height:26px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;cursor:pointer;transition:background .15s ease}
 .dsw-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-btn--primary{background:var(--dsw-alias-button-primary-fill,#3b82f6);border-color:var(--dsw-alias-button-primary-fill,#3b82f6);color:var(--dsw-alias-label-on-color,#ffffff);font-weight:500}
@@ -201,10 +203,12 @@ window.__ModuleLoader__.load({
      * lost 行优先给「重新批准」。
      */
     function RootRowView(props) {
-      const { row, busy, busyPath, onSetMode, onReapprove } = props || {};
+      const { row, busy, busyPath, onSetMode, onReapprove, onRemove } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
       const canToggle = r.main !== true && r.mode === "rw";
+      // 只有本会话手动加的根能「移除」：声明根来自注册表，删 grant 等于 R，没有移除语义。
+      const removable = r.source === "manual" && r.main !== true;
 
       let action = null;
       if (r.lost && r.main !== true) {
@@ -243,6 +247,15 @@ window.__ModuleLoader__.load({
         );
       }
 
+      // 移除 = 撤销本会话对该根的授予（不碰磁盘、不碰注册表），行随之消失。
+      const removeBtn = removable
+        ? h(
+            "button",
+            { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: "移除该根：撤销本会话授权（磁盘与注册表不变）", onClick: () => onRemove?.(r.path) },
+            "移除",
+          )
+        : null;
+
       return h(
         "div",
         { className: `dsw-rrow${r.main ? " dsw-rrow--main" : ""}` },
@@ -268,7 +281,9 @@ window.__ModuleLoader__.load({
               ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读")
               : h("span", { className: "dsw-tag dsw-tag--w" }, "可写"),
           !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
-          action,
+          action === null && removeBtn === null
+            ? null
+            : h("div", { className: "dsw-ra-act" }, action, removeBtn),
           r.main ? h("span", { className: "dsw-lock" }, "不可撤销") : null,
         ),
       );
@@ -278,8 +293,8 @@ window.__ModuleLoader__.load({
       const {
         active, rows, busy, busyPath, error, note,
         addOpen, addPath, addBusy, addError, style,
-        onGrant, onReapprove, onSetMode, onRevokeAll, onClose,
-        onToggleAdd, onAddChange, onAddSubmit, onAddCancel,
+        onGrant, onReapprove, onSetMode, onRemove, onClose,
+        onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick,
       } = props || {};
       const workspaceId = active?.workspaceId ?? null;
       const missingCount = (active?.missing ?? []).length;
@@ -290,33 +305,24 @@ window.__ModuleLoader__.load({
       else if (missingCount > 0) desc = `会话已恢复，授权不继承：\u5df2\u91cd\u5efa ${Math.max(0, rwCount - missingCount)} 个根，\u8fd8\u6709 ${missingCount} 个 lost 需重新批准。`;
       else desc = "写边界生效中。W 授予本会话可写，R 撤销为只读（磁盘权限不变）。";
 
+      // 底栏只留「添加」与「完成」：不再有一键全撤的「关闭工作区」（逐根移除即可），
+      // 也不再有「批准并打开」（逐行「重新批准」已覆盖）。lost 仍给一个批量入口。
       const buttons = [];
       if (workspaceId !== null) {
-        buttons.push(
-          h("button", { key: "add", type: "button", className: "dsw-btn", onClick: onToggleAdd }, addOpen ? "收起输入" : "＋ 添加目录"),
-        );
+        const addLabel = addOpen ? "收起输入" : "＋ 添加目录";
+        const addClick = addOpen || canPick !== true ? onToggleAdd : onPick;
+        buttons.push(h("button", { key: "add", type: "button", className: "dsw-btn", onClick: addClick }, addLabel));
       }
       if (workspaceId !== null && missingCount > 0) {
-        buttons.push(h("button", { key: "cancel", type: "button", className: "dsw-btn", onClick: onClose }, "取消"));
         buttons.push(
           h(
             "button",
             { key: "grant", type: "button", className: "dsw-btn dsw-btn--primary", disabled: busy, onClick: onGrant },
-            busy ? "批准中…" : "批准并打开",
+            busy ? "批准中…" : "全部重新批准",
           ),
         );
-      } else if (workspaceId !== null) {
-        buttons.push(
-          h(
-            "button",
-            { key: "revoke", type: "button", className: "dsw-btn dsw-btn--danger", disabled: busy, onClick: onRevokeAll },
-            "关闭工作区",
-          ),
-        );
-        buttons.push(h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, "完成"));
-      } else {
-        buttons.push(h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, "完成"));
       }
+      buttons.push(h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, "完成"));
 
       return h(
         "div",
@@ -439,6 +445,9 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // 宿主侧服务引用（apply 时注入）：避免组件层直接依赖 ctx。
+    const env = { uiWorkspace: null, canPick: false };
+
     let inFlight = null;
     function load() {
       if (inFlight === null) {
@@ -522,11 +531,14 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 主动批准一个任意目录（会话级，不写注册表）：等价于人工授权一次。 */
-    async function addDir() {
-      const value = (store.addPath ?? "").trim();
+    /**
+     * 主动批准一个任意目录（会话级，不写注册表）：等价于人工授权一次。
+     * pickedPath 有值时直接用它（原生选目录的返回值），否则读文本框。
+     */
+    async function addDir(pickedPath) {
+      const value = (typeof pickedPath === "string" && pickedPath !== "" ? pickedPath : (store.addPath ?? "")).trim();
       if (value === "") {
-        patch({ addError: "请输入目录路径" });
+        patch({ addError: "请选择一个目录" });
         return;
       }
       patch({ addBusy: true, addError: "" });
@@ -542,22 +554,40 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 关闭工作区：撤销全部已授予根。 */
-    async function revokeAll() {
-      const granted = (store.active?.granted ?? []).map((item) => item.path).filter(Boolean);
-      patch({ busy: true, error: "" });
+    /**
+     * 原生目录选择。两条路：桌面壳的全局快开（__DSH_DIRECTORY_PICKER__），否则宿主
+     * uiWorkspace.pickDirectory()（原生面板在宿主侧弹出）。两者都不可用 → 返回 undefined，
+     * 调用方降级为文本框手填（不是报错）。
+     */
+    async function pickDir() {
       try {
-        for (const path of granted) {
-          try {
-            await postJson("/api/dsh-workspaces/revoke", { path });
-          } catch (e) {
-            /* 单根失败不阻断其余 */
-          }
+        const desktop = typeof globalThis !== "undefined" ? globalThis.__DSH_DIRECTORY_PICKER__ : undefined;
+        if (desktop && typeof desktop.pick === "function") {
+          const picked = await desktop.pick();
+          return typeof picked === "string" && picked !== "" ? picked : null; // null = 用户取消
         }
-        await load();
-      } finally {
-        patch({ busy: false });
+        const uw = env?.uiWorkspace;
+        if (uw && typeof uw.pickDirectory === "function") {
+          const picked = await uw.pickDirectory();
+          return typeof picked === "string" && picked !== "" ? picked : null;
+        }
+      } catch (e) {
+        /* 面板不可用（未授权 / 已取消异常）→ 走文本框兜底 */
       }
+      return undefined;
+    }
+
+    /** 点「添加目录」：优先原生面板，不可用则展开文本框。 */
+    async function pickAndAdd() {
+      if (store.addBusy === true) return;
+      patch({ addError: "", note: "" });
+      const picked = await pickDir();
+      if (picked === undefined) {
+        patch({ addOpen: true, addError: "", note: "当前环境不支持原生选目录，请手填路径" });
+        return;
+      }
+      if (picked === null) return; // 取消
+      await addDir(picked);
     }
 
     /**
@@ -676,7 +706,9 @@ window.__ModuleLoader__.load({
           onGrant: () => grant(null),
           onReapprove: (path) => grant(path),
           onSetMode: (path, mode) => (mode === "rw" ? grant(path) : revoke(path)),
-          onRevokeAll: revokeAll,
+          onRemove: (path) => revoke(path),
+          onPick: () => pickAndAdd(),
+          canPick: env.canPick === true,
           onClose: () => patch({ open: false, addOpen: false, addPath: "", addError: "" }),
           onToggleAdd: () => patch({ addOpen: !store.addOpen, addPath: "", addError: "", note: "" }),
           onAddChange: (value) => patch({ addPath: value, addError: "" }),
@@ -699,8 +731,20 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ["slots"],
+      // uiWorkspace / remoteAccess 必需显式声明注入，否则 ctx 上是 undefined（跨插件约束）。
+      inject: ["slots", "uiWorkspace", "remoteAccess"],
       apply(ctx) {
+        // 原生选目录能力：桌面壳快开 或 宿主 uiWorkspace，任一可用即可。
+        try {
+          env.uiWorkspace = ctx?.uiWorkspace ?? null;
+          const hasDesktopPicker =
+            typeof globalThis !== "undefined" &&
+            globalThis.__DSH_DIRECTORY_PICKER__ &&
+            typeof globalThis.__DSH_DIRECTORY_PICKER__.pick === "function";
+          env.canPick = hasDesktopPicker || typeof env.uiWorkspace?.pickDirectory === "function";
+        } catch (e) {
+          env.canPick = false;
+        }
         const disposers = [
           // 唯一挂点：右侧 utilities（「···」区）。actions 槽是标题紧邻区，挂那里会跟着标题宽度漂移。
           registerSlot(ctx, "conversation.session.header.utilities", "dsh-workspaces", Capsule, 40),

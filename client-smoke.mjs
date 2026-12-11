@@ -70,10 +70,16 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
 /* ====================== [1] 模块形状 + 槽位 + CSS 卫生 ====================== */
 {
   const shapeOk = clientCaptured?.id === "@local/dsh-workspaces";
-  const injectOk = Array.isArray(clientExports.inject) && clientExports.inject.includes("slots");
+  const injectOk =
+    Array.isArray(clientExports.inject) &&
+    clientExports.inject.includes("slots") &&
+    clientExports.inject.includes("uiWorkspace") &&
+    clientExports.inject.includes("remoteAccess");
 
   const slotRegs = [];
   clientExports.apply({
+    uiWorkspace: null,
+    remoteAccess: null,
     slots: {
       inject: (_slot, cb) => { cb(); return () => {}; },
       register: (reg, comp) => { slotRegs.push({ reg, comp }); return () => {}; },
@@ -164,8 +170,9 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
     active: fixture, rows, busy: false, busyPath: null, error: "", note: "已授予可写：m",
     addOpen: true, addPath: "/m", addBusy: false, addError: "路径无效",
     style: { position: "fixed" },
-    onGrant: noop, onReapprove: noop, onSetMode: noop, onRevokeAll: noop, onClose: noop,
+    onGrant: noop, onReapprove: noop, onSetMode: noop, onRemove: noop, onClose: noop,
     onToggleAdd: noop, onAddChange: noop, onAddSubmit: noop, onAddCancel: noop,
+    onPick: noop, canPick: false,
   });
   let renderedText = "";
   let cls = [];
@@ -178,7 +185,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   }
   const markers = [
     "生态设计项目", "work: eco", "授权不继承", "主根", "不可撤销", "目录不存在", "lost", "重新批准",
-    "手动批准", "收起输入", "路径无效", "已授予可写", "批准并打开", "/a", "/b", "/r", "/m",
+    "手动批准", "收起输入", "路径无效", "已授予可写", "全部重新批准", "移除", "/a", "/b", "/r", "/m",
   ];
   const missing = markers.filter((m) => !renderedText.includes(m));
   const hasRow = cls.filter((c) => c.includes("dsw-rrow")).length === 4;
@@ -196,6 +203,11 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
   const busyText = flattenText(busyTree).join("");
   const busyOk = busyText.includes("添加中…");
 
+  // 底栏语义收敛：不再有「关闭工作区」「取消」「批准并打开」。
+  const goneMarkers = ["关闭工作区", "批准并打开"];
+  // 「取消」只保留在添加目录的输入行（表单取消），底栏不再有。
+  const goneOk = goneMarkers.every((m) => !renderedText.includes(m));
+
   const mainRow = rows.find((r) => r.path === "/a");
   const mainOk = mainRow?.main === true && mainRow?.source === "registry";
   const iconOk = mainRow?.icon === "⌂";
@@ -208,16 +220,21 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
 
   // 手动根 + 可撤销的声明根：W/R 必须真的渲染成两个按钮。
   const manualRow = rows.find((r) => r.path === "/m");
-  const manualTree = RootRowView({ row: manualRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop });
+  const manualTree = RootRowView({ row: manualRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop, onRemove: noop });
   const manualCls = collectClasses(manualTree);
   const manualText = flattenText(manualTree).join("");
   const manualOk =
     manualCls.some((c) => c.includes("dsw-seg")) && manualText.includes("W") && manualText.includes("R") && manualText.includes("手动批准");
+  // 手动根额外给「移除」；主根/声明根不给。
+  const manualRemoveOk = manualText.includes("移除") && manualCls.some((c) => c.includes("dsw-linkbtn--danger"));
+  const declaredRow = rows.find((r) => r.path === "/r");
+  const declaredText = flattenText(RootRowView({ row: declaredRow, busy: false, busyPath: null, onSetMode: noop, onReapprove: noop, onRemove: noop })).join("");
+  const noRemoveOnDeclared = !declaredText.includes("移除");
 
-  missing.length === 0 && hasRow && hasHeader && hasInput && mainOk && iconOk && mainNoSeg && manualOk && busyOk
-    ? ok("[3] popover：4 根行（主根/只读/lost/手动）/ 主根仅文字不可撤销 / 手动根 W·R 可点 / 添加目录表单 + 添加中禁用态")
+  missing.length === 0 && hasRow && hasHeader && hasInput && mainOk && iconOk && mainNoSeg && manualOk && manualRemoveOk && noRemoveOnDeclared && busyOk && goneOk
+    ? ok("[3] popover：4 根行 / 主根仅文字 / 手动根 W·R+移除 / 声明根无移除 / 底栏无「关闭工作区·取消·批准并打开」")
     : fail(
-        `[3] 缺=${JSON.stringify(missing)} rows=${hasRow} hd/ft=${hasHeader} input=${hasInput} 主根=${mainOk} icon=${iconOk} 主根无段=${mainNoSeg} 手动段=${manualOk} 忙碌态=${busyOk}`,
+        `[3] 缺=${JSON.stringify(missing)} rows=${hasRow} hd/ft=${hasHeader} input=${hasInput} 主根=${mainOk} icon=${iconOk} 主根无段=${mainNoSeg} 手动段=${manualOk} 手动移除=${manualRemoveOk} 声明根无移除=${noRemoveOnDeclared} 忙碌态=${busyOk} 旧按钮=${goneOk}`,
       );
 }
 
@@ -250,7 +267,7 @@ const { chipState, rootRows, positionPop, ChipView, RootRowView, PopView, PopOve
     fail(`[4] 打开态渲染抛错: ${e.message}`);
   }
   const emptyWhenClosed = closed === null;
-  const openShowsPop = openTree !== null && openText.includes("AI 统一") && openText.includes("批准并打开");
+  const openShowsPop = openTree !== null && openText.includes("AI 统一") && openText.includes("全部重新批准");
   const chip = chipState(store.active);
   const chipWarn = chip.cls === "warn" && chip.text === "0/1 根 · 1 lost";
   patch({ open: false });
