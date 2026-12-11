@@ -147,3 +147,59 @@ workspaces:
 - 成员判定只看主根：两个工作区主根互为父子时，cwd 只命中精确相等的那一个。
 - 主根不可通过插件撤销：`ws_workspace({action:"revoke"})` 只影响台账与登记根，会话 cwd 的写权限来自沙箱边界。
 - 路由返回必须是无损 JSON（`toLosslessJson` 已就位），client 侧不要依赖 `undefined` 字段。
+
+## 5. v0.6 越界批准（tools/pre-execute）
+
+方向 A 的 V2「越界可批准」+ D3「复用原生审批卡」，全部在宿主既有接缝上完成，不自建弹窗、不改 DSH 源码。
+
+### 5.1 接缝与顺序
+
+监听 `tools/pre-execute`（异步 waterfall，参数 `(execution, next)`）：
+
+```ts
+ctx.on("tools/pre-execute", async (execution, next) => {
+  // 自己出错也必须交回 next()：宿主策略仍会拒绝越界写，插件绝不能成为放行路径
+  return (await decide(execution)) ?? next()
+})
+```
+
+它在**权限策略之前**，所以：插件说 `next()` → 宿主策略照常判（越界仍被拒）；插件返回 `{ kind: "deny", reason }` → 直接拒绝，宿主策略不再跑。
+
+### 5.2 判定链（每步都可短路）
+
+| # | 条件 | 动作 |
+|---|---|---|
+| 1 | `execution.agent.session` 不存在 | `next()`（无会话身份不越俎代庖） |
+| 2 | `sandboxPolicy.resolve({session}).mode !== "workspace-write"` | `next()`（`read-only` 授予也写不进；`danger-full-access` 本就不设限） |
+| 3 | 工具不在 `["write","edit","apply_patch"]` | `next()`（`read`/`bash`/`glob`… 不受管；shell 越界仍由宿主策略兜） |
+| 4 | 解析目标为空（参数不合法） | `next()`（让工具自己报参数错） |
+| 5 | 全部目标都在可写根内 | `next()`（零打扰） |
+| 6 | 目标可授予目录不可用（系统目录/根/家目录/符号链接） | `{ kind: "deny" }`，不弹审批 |
+| 7 | 无 `approval` 服务 | `next()`（交回宿主拒绝，绝不静默放行） |
+| 8 | 原生审批 `allowed-once` | `grantRoot(session, 可授予目录)` → `next()` |
+| 9 | 审批拒绝 / 抛错 | `{ kind: "deny", reason }`（不授予、不执行） |
+
+目标提取：`write`/`edit` 取 `file_path`；`apply_patch` 取所有 `*** Add/Update/Delete File:` 与 `*** Move to:`（相对路径按 `session.header.cwd` 解析，`~` 展开）。
+
+可授予目录 = 目标自身（已存在且是目录）否则第一个已存在的祖先目录（且不是文件）；系统目录、`/`、家目录本身、含符号链接的路径一律拒绝。
+
+### 5.3 授权语义
+
+- **只授本会话**：一次越界批准 ≠ 给同工作区其它会话放权（后者是「添加根」`action=add` 的语义，走扇出）。
+- 账本条目 `source: "approval"`、`label: "越界批准（本会话）"`，`ws_workspace(action=status)` 可见，会话结束即消失（与其它会话级授权一致）。
+- 授予后同一会话的后续写入直接命中第 5 步，不再弹窗；审批拒绝不写任何账本。
+
+### 5.4 模型知情（systemPrompt.context）
+
+`inject` 不变，装配时 `ctx.systemPrompt.context({ name: "WORKSPACES_BOUNDARY", order: 118, text })` 注册只读运行期上下文：
+
+```
+Workspace writable roots for this session (cwd /a/b):
+- RW /a/b (writable)
+- RO /c (read-only)
+- RW /d (rw, not yet granted)
+Writes outside these roots are blocked; the harness asks the user at that moment, and an approved outside directory is granted for this session only.
+Use ws_workspace(action=status) for the live view; ...
+```
+
+`order: 118` 夹在 `approval-policy` 与 `subagent` 之间；每轮装配重算（会话切换后立刻反映）；无绑定会话 / 注册表为空时返回空串（不注入任何文字）。

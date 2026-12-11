@@ -65,7 +65,7 @@ test("主插件 apply：注册 ws_status 工具 + 9 条路由 + agent/created �
   assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [
     ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"],
   ]);
-  assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created"]);
+  assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created", "tools/pre-execute"]);
   assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
   assert.equal(typeof dispose, "function");
   if (previous !== undefined) process.env.DSH_WORKSPACES_PROBE = previous;
@@ -95,7 +95,7 @@ test("主插件 ws_status 别名：注册表缺失时仍返回结构化结果，
   assert.ok(Array.isArray(value.grants));
   assert.ok(value.active !== undefined, "必须带 active 块（抽屉数据源）");
   const blocks = tool.output.render({}, value);
-  assert.match(blocks[0].text, /dsh-workspaces v0\.5\.2/);
+  assert.match(blocks[0].text, /dsh-workspaces v0\.6\.0/);
 });
 
 test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予 rw 根", async () => {
@@ -229,4 +229,216 @@ test("inspectServices：只报告存在的服务，方法名来自原型链", ()
   assert.ok(shape.sandboxPolicy.methods.includes("registerWritableRoot"));
   assert.ok(shape.sandboxPolicy.methods.includes("overrideOf"));
   assert.equal(shape.tools.present, false);
+});
+
+// ── v0.6 越界闸门装配 ────────────────────────────────────────────────
+/** 造一个只含「边界 + 审批」两服务的主插件上下文，直接拿到 tools/pre-execute 的 handler。 */
+function gateCtx({ roots, mode = "workspace-write", decide = "allowed-once", approvalImpl, withApproval = true }) {
+  const calls = { approval: [], granted: [] };
+  const policy = {
+    resolve: () => ({ mode, workspaceRoot: roots[0] ?? null, additionalWritableRoots: roots.slice(1) }),
+    registerWritableRoot: (session, dir) => {
+      calls.granted.push({ session, dir });
+      return () => {};
+    },
+  };
+  const approval = {
+    request: async (request) => {
+      calls.approval.push(request);
+      return approvalImpl === undefined ? decide : approvalImpl(request);
+    },
+  };
+  const services = withApproval ? { sandboxPolicy: policy, approval } : { sandboxPolicy: policy };
+  const declared = new Set(Object.keys(services));
+  const ctx = fakeCtx({ services, declared });
+  applyMain(ctx);
+  const handler = ctx.registered.events.find((e) => e.event === "tools/pre-execute").handler;
+  const run = async (exec) => {
+    let nextCalled = 0;
+    const value = await handler({ signal: new AbortController().signal, ...exec }, () => {
+      nextCalled += 1;
+      return { kind: "next" };
+    });
+    return { value, nextCalled };
+  };
+  return { calls, run };
+}
+
+test("闸门：边界内写入直接放行，不弹审批", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-gate-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [dir] });
+    const session = { header: { id: "s", cwd: dir } };
+    const { value, nextCalled } = await run({ name: "write", arguments: { file_path: path.join(dir, "a.txt") }, agent: { session }, callId: "c1" });
+    assert.deepEqual(value, { kind: "next" });
+    assert.equal(nextCalled, 1);
+    assert.equal(calls.approval.length, 0, "边界内不该打扰用户");
+    assert.equal(calls.granted.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("闸门：边界外写入 → 弹原生审批 → 批准后授予最小目录并放行", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const inside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-in-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [inside] });
+    const session = { header: { id: "s", cwd: inside } };
+    const target = path.join(outside, "b.txt");
+    const { value, nextCalled } = await run({ name: "write", arguments: { file_path: target }, agent: { session }, callId: "c2" });
+    assert.deepEqual(value, { kind: "next" }, "批准后要交回宿主执行");
+    assert.equal(nextCalled, 1);
+    assert.equal(calls.approval.length, 1);
+    const request = calls.approval[0];
+    assert.equal(request.toolName, "write");
+    assert.equal(request.callId, "c2");
+    assert.match(request.reason, /b\.txt/);
+    assert.deepEqual(calls.granted.map((g) => g.dir), [outside], "授予目标所在目录");
+    assert.equal(calls.granted[0].session, session);
+  } finally {
+    fs.rmSync(inside, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("闸门：用户拒绝 → deny 且不授予、不执行", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const inside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-in-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [inside], decide: "rejected" });
+    const session = { header: { id: "s", cwd: inside } };
+    const { value, nextCalled } = await run({ name: "edit", arguments: { file_path: path.join(outside, "c.txt") }, agent: { session }, callId: "c3" });
+    assert.equal(value.kind, "deny");
+    assert.match(value.reason, /c\.txt/);
+    assert.match(value.reason, /ws_workspace/);
+    assert.equal(nextCalled, 0);
+    assert.equal(calls.granted.length, 0);
+  } finally {
+    fs.rmSync(inside, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("闸门：审批服务抛错（如无 answerer）→ 按拒绝处理，不冒泡", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const inside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-in-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    const { calls, run } = gateCtx({
+      roots: [inside],
+      approvalImpl: async () => {
+        throw new Error("no answerer");
+      },
+    });
+    const session = { header: { id: "s", cwd: inside } };
+    const { value, nextCalled } = await run({ name: "write", arguments: { file_path: path.join(outside, "d.txt") }, agent: { session } });
+    assert.equal(value.kind, "deny");
+    assert.equal(nextCalled, 0);
+    assert.equal(calls.granted.length, 0);
+  } finally {
+    fs.rmSync(inside, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("闸门：无 approval 服务 → 交回宿主策略（不静默放行）", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const inside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-in-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [inside], withApproval: false });
+    const session = { header: { id: "s", cwd: inside } };
+    const { value, nextCalled } = await run({ name: "write", arguments: { file_path: path.join(outside, "e.txt") }, agent: { session } });
+    assert.deepEqual(value, { kind: "next" });
+    assert.equal(nextCalled, 1);
+    assert.equal(calls.granted.length, 0);
+  } finally {
+    fs.rmSync(inside, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("闸门：read-only 边界与非写工具、非写操作一律不打扰", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-gate-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    // read-only 边界：授予也写不进 → 不弹窗
+    const ro = gateCtx({ roots: [dir], mode: "read-only" });
+    const session = { header: { id: "s", cwd: dir } };
+    assert.equal((await ro.run({ name: "write", arguments: { file_path: path.join(outside, "f.txt") }, agent: { session } })).nextCalled, 1);
+    assert.equal(ro.calls.approval.length, 0);
+
+    // 非写工具
+    const gate = gateCtx({ roots: [dir] });
+    assert.equal((await gate.run({ name: "read", arguments: { file_path: path.join(outside, "g.txt") }, agent: { session } })).nextCalled, 1);
+    assert.equal(gate.calls.approval.length, 0);
+
+    // 写工具但没解析出目标
+    assert.equal((await gate.run({ name: "write", arguments: {}, agent: { session } })).nextCalled, 1);
+    assert.equal(gate.calls.approval.length, 0);
+
+    // 无会话身份
+    assert.equal((await gate.run({ name: "write", arguments: { file_path: path.join(outside, "h.txt") } })).nextCalled, 1);
+    assert.equal(gate.calls.approval.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("闸门：不可授予的系统目录越界 → 直接 deny，不弹审批", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-gate-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [dir] });
+    const session = { header: { id: "s", cwd: dir } };
+    const { value, nextCalled } = await run({ name: "write", arguments: { file_path: "/usr/local/evil.sh" }, agent: { session } });
+    assert.equal(value.kind, "deny");
+    assert.match(value.reason, /无法自动放行/);
+    assert.equal(nextCalled, 0);
+    assert.equal(calls.approval.length, 0, "系统目录不该让用户做选择");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("闸门：apply_patch 多目标中只要有越界就弹审批，批准后放行", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const inside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-in-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dsws-out-"));
+  try {
+    const { calls, run } = gateCtx({ roots: [inside] });
+    const session = { header: { id: "s", cwd: inside } };
+    const input = ["*** Begin Patch", "*** Update File: ok.txt", `*** Add File: ${path.join(outside, "new.txt")}`, "*** End Patch"].join("\n");
+    const { value, nextCalled } = await run({ name: "apply_patch", arguments: { input }, agent: { session } });
+    assert.deepEqual(value, { kind: "next" });
+    assert.equal(nextCalled, 1);
+    assert.equal(calls.approval.length, 1);
+    assert.match(calls.approval[0].reason, /new\.txt/);
+    assert.deepEqual(calls.granted.map((g) => g.dir), [outside]);
+  } finally {
+    fs.rmSync(inside, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
 });

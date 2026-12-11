@@ -148,6 +148,23 @@ workspaces:
 
 `W` = 切 `rw` 并授予；`R` = 切 `ro` 并撤销 —— 两者都**只改行内模式，不删行**。只有「移除」才删覆盖层条目。v0.4 起，这里的授予/撤销都会扇出到同工作区全部 live 会话（见上节）。
 
+## 越界批准（v0.6）
+
+两个宿主接缝，不动 DSH 源码、不自建弹窗：
+
+1. **越界写 → 原生审批卡 → 授予本次会话**：监听 `tools/pre-execute`。`write`/`edit`/`apply_patch` 的目标落在会话可写根之外时，用原生 `approval.request` 问人；批准后把**目标所在目录**（目标不存在则取已存在的最近祖先）授予本会话，然后交回宿主执行；拒绝则直接 `deny`。系统目录、根、家目录、符号链接不做审批选项，直接拒绝。
+2. **模型知情**：`systemPrompt.context`（`order: 118`）在每轮装配注入「本会话可写根」清单（RW/RO/待授予），模型不用盲试就知道边界。
+
+纪律：插件自身任何异常都交回 `next()`，让宿主策略照常拒绝——插件永远不是放行路径。批准只授**本会话**；要给整个工作区放权仍走「添加根」。完整判定链表见 [docs/P1-CONTRACT.md](docs/P1-CONTRACT.md) §5。
+
+```bash
+# 真机验证清单（重启 DSH 后）
+# 1) 界外写一次：模型/工具写 /tmp 或 ~/Documents 外的文件 → 应出现原生审批卡
+# 2) 点批准 → 写入成功，ws_workspace(status) 出现 source=approval 的根
+# 3) 再写一次 → 不再弹窗
+# 4) 点拒绝 → 工具报错文案含「已拒绝」与 ws_workspace 提示
+```
+
 ## 已知限制（诚实清单）
 
 - **Windows**：据宿主实现，`registerWritableRoot` 只对 file tools 生效，shell 不受约束；跨平台行为待实测。
@@ -161,16 +178,16 @@ workspaces:
 ## 测试
 
 ```bash
-npm test          # node --test "tests/*.test.js"，51 项，零依赖
+npm test          # node --test "tests/*.test.js"，100 项，零依赖
 npm run test:client   # client 半区结构冒烟（假 React，5 组断言）
-npm run check     # node --check 五个入口文件
+npm run check     # node --check 六个入口文件
 ```
 
-覆盖：注册表与覆盖层归一化/合并/原子读写、路径展开与安全拦截、授权台账 diff、active 块（roots/lost/最长前缀）、探针四动作、八条路由（含 add/setmode/remove 全链路）、插件注册面、client 槽位与文案。
+覆盖：注册表与覆盖层归一化/合并/原子读写、路径展开与安全拦截、授权台账 diff、active 块（roots/lost/最长前缀）、探针四动作、八条路由（含 add/setmode/remove 全链路）、插件注册面、client 槽位与文案、越界闸门（目标提取/边界判定/可授予目录/审批通过·拒绝·抛错·缺服务·系统目录七种分支）。
 
 ## 下一步（v0.6 候选）
 
 0. 真机验证 v0.5 会话级解析：两个不同工作区的会话来回切，胶囊名称/根数/popover 应随之切换；
 1. 真机验证 client 半区点击流（添加目录 / `W`/`R` / 移除 / 重授），把实测差异回写 README；
 2. 覆盖层支持跨工作区移动根、以及「声明根永久改 mode」（需改注册表而非覆盖层）；
-3. 复用原生审批卡做越界拦截提示，不自建弹窗。
+3. ~~复用原生审批卡做越界拦截提示~~（v0.6 已完成）；下一步候选：`bash` 越界命令的静态目标解析、审批卡上展示「将授予哪个目录」。

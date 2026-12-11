@@ -22,6 +22,7 @@ import { registerRoutes } from "./lib/routes.js";
 import { diag } from "./lib/diag.js";
 import { createColdIndex } from "./lib/cold.js";
 import { guardAddPath } from "./lib/safety.js";
+import { WRITE_TOOLS, targetsOf, boundaryOf, firstOutside, grantCandidate, approvalReason, rejectMessage } from "./lib/gate.js";
 import { apply as applyProbe, probeEnabled } from "./probe/index.js";
 
 export const name = "dsh-workspaces";
@@ -51,7 +52,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.5.2`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.6.0`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   lines.push(
     active.workspaceId === null || active.workspaceId === undefined
@@ -717,11 +718,124 @@ export function apply(ctx) {
     resolveSession,
   });
 
+  // ── v0.6 越界批准（方向 A 的 V2「越界可批准」+ D3「复用原生审批卡」）──────────
+  // 接缝：tools/pre-execute（异步 waterfall）。命中只做三件事：算边界、问人、授予。
+  // 纪律：插件自身异常一律交回 next()（宿主策略仍会拒绝越界写），绝不因插件报错而放行。
+  const approveOutsideWrite = async (exec) => {
+    const session = exec?.agent?.session;
+    if (session === null || typeof session !== "object") return null; // 无会话身份 → 不越俎代庖
+    const policy = readService(ctx, "sandboxPolicy");
+    if (policy === null || typeof policy.resolve !== "function") return null;
+    let resolved;
+    try {
+      resolved = policy.resolve({ session });
+    } catch {
+      return null;
+    }
+    const boundary = boundaryOf(resolved);
+    // read-only / danger-full-access 不归本闸门管：前者授予也写不进，后者本来就不设限。
+    if (boundary.mode !== "workspace-write") return null;
+    const targets = targetsOf(exec.name, exec.arguments, session.header?.cwd);
+    if (targets.length === 0) return null;
+    const outside = firstOutside(targets, boundary.roots);
+    if (outside === null) return null; // 全部在边界内 → 交回宿主
+
+    const candidate = grantCandidate(outside);
+    if (!candidate.ok) {
+      return { kind: "deny", reason: `写入 ${outside} 超出当前工作区的可写根，且无法自动放行：${candidate.error}` };
+    }
+    const approval = readService(ctx, "approval");
+    if (approval === null || typeof approval.request !== "function") return null; // 无审批服务 → 交回宿主拒绝
+    let outcome;
+    try {
+      outcome = await approval.request({
+        agent: exec.agent,
+        toolName: exec.name,
+        ...(exec.callId === undefined ? {} : { callId: exec.callId }),
+        ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+        reason: approvalReason({ toolName: exec.name, target: outside, grantPath: candidate.path }),
+      });
+    } catch (error) {
+      // 例如不在 turn 内 / 无 answerer：按「没批准」处理，不让异常冒泡到工具层。
+      diag("approval-error", { id: session.header?.id ?? null, target: outside, error: String(error?.message ?? error) });
+      return { kind: "deny", reason: rejectMessage(outside) };
+    }
+    if (outcome !== "allowed-once") {
+      diag("approval-denied", { id: session.header?.id ?? null, target: outside, outcome });
+      // 三种未批准要给模型不同的话：人拒绝 / 被取消 / 根本没通道，模型才能正确向用户解释。
+      if (outcome === "unavailable") {
+        return { kind: "deny", reason: `写入 ${outside} 超出当前工作区的可写根，且当前没有可用的审批通道（APPROVAL_UNAVAILABLE）。` };
+      }
+      if (outcome === "cancelled") {
+        return { kind: "deny", reason: `写入 ${outside} 的越界审批被取消（APPROVAL_CANCELLED），未授予任何目录。` };
+      }
+      return { kind: "deny", reason: rejectMessage(outside) };
+    }
+    // 只授本会话：一次越界批准不该悄悄给同工作区的其它会话放权（那是「添加根」的语义）。
+    const granted = grantRoot({ sandboxPolicy: policy }, session, candidate.path, { label: "越界批准（本会话）", source: "approval" });
+    if (granted.ok !== true) {
+      return { kind: "deny", reason: `已批准写入 ${outside}，但授予 ${candidate.path} 失败：${granted.error}` };
+    }
+    diag("approval-granted", { id: session.header?.id ?? null, target: outside, root: candidate.path });
+    console.info(`[dsh-workspaces] 越界写已批准：授予本会话 ${candidate.path}（目标 ${outside}）`);
+    return null;
+  };
+
+  const disposeGate = ctx.on("tools/pre-execute", async (exec, next) => {
+    let decision = null;
+    try {
+      if (Array.isArray(WRITE_TOOLS) && WRITE_TOOLS.includes(exec?.name)) decision = await approveOutsideWrite(exec);
+    } catch (error) {
+      console.warn(`[dsh-workspaces] 越界审批闸门异常（交回宿主策略）：${error?.message ?? error}`);
+      decision = null;
+    }
+    return decision ?? next();
+  });
+
+  // ── v0.6 模型知情：把「当前会话的可写根」写进运行期上下文 ────────────────
+  // 为什么要注入：越界批准改的是运行时边界；模型看不见「哪些根可写」就只能盲试，
+  // 而盲试的代价是一次审批弹窗。只读上下文（order 118，夹在 approval-policy 与 subagent 之间），每次装配重算。
+  const boundaryText = () => {
+    try {
+      const session = bound?.session;
+      if (session === undefined || session === null) return "";
+      const active = snapshot(session)?.active ?? {};
+      const rows = active.roots ?? [
+        ...(active.expected ?? []).map((root) => ({ ...root, mode: "rw" })),
+        ...(active.readonly ?? []).map((root) => ({ ...root, mode: "ro" })),
+      ];
+      if (rows.length === 0) return "";
+      const lines = [`Workspace writable roots for this session (cwd ${active.cwd ?? "?"}):`];
+      for (const root of rows) {
+        const state = root.mode === "ro" ? "read-only" : root.granted === false ? "rw, not yet granted" : "writable";
+        lines.push(`- ${root.mode === "ro" ? "RO" : "RW"} ${root.path} (${state})`);
+      }
+      lines.push(
+        "Writes outside these roots are blocked; the harness asks the user at that moment, and an approved outside directory is granted for this session only.",
+        "Use ws_workspace(action=status) for the live view; ws_workspace(action=grant) re-grants lost roots; action=setmode changes rw/ro.",
+      );
+      return lines.join("\n");
+    } catch {
+      return "";
+    }
+  };
+
+  const disposePrompt = (() => {
+    const prompt = readService(ctx, "systemPrompt");
+    if (prompt === null || prompt === undefined || typeof prompt.context !== "function") return undefined;
+    try {
+      return prompt.context({ name: "WORKSPACES_BOUNDARY", order: 118, text: () => boundaryText() });
+    } catch (error) {
+      console.warn(`[dsh-workspaces] 运行期上下文注入失败（不影响授权）：${error?.message ?? error}`);
+      return undefined;
+    }
+  })();
+
   // P0 探针：闸门开才装配（零副作用保持）；与主插件共享同一个 ctx，便于读 sandboxPolicy。
   const disposeProbe = probeEnabled() ? applyProbe(ctx) : undefined;
 
   return () => {
-    for (const dispose of [disposeProbe, disposeAlias, disposeTool, disposeRoutes, disposeEvents]) {
+    for (const dispose of [disposeProbe, disposePrompt, disposeGate, disposeAlias, disposeTool, disposeRoutes, disposeEvents]) {
       try {
         dispose?.();
       } catch {
