@@ -4,6 +4,15 @@
 
 版本号遵循 `0.x` 语义：`0.8.x` 为界面上可见的修复与打磨，`0.x.0` 为能力新增。每条都写明**根因**而不只是改了什么——这份日志同时是决策记录。
 
+## v0.8.3
+
+**修：暗色主题下「添加目录」按钮是一枚空白白胶囊。** 抽屉的主按钮把 `--dsw-alias-button-primary-fill` 和 `--dsw-alias-label-on-color` 配在一起，前提是「彩色填充 + 白字」。而宿主的暗色主题把这个关系反了过来：primary 填充解析成**近白底**（蓝调暗色是 `#f9fafb`，暖调暗色是 `#fffbf3`），`label-on-color` 仍是 `#ffffff` —— 白底白字，文案直接不可见。在真机截图上按像素取证：胶囊内部全为近白，没有任何字形像素。
+
+修法**不是**再写死一组颜色（任何固定配色都会被下一个主题打脸）。`client.js` 新增一组运行时小工具 `parseColor` / `contrastPair` / `accentPair`：读取 `--dsw-alias-button-primary-fill` 的**计算值**，再用 canvas 探针实测真实渲染色（应对 token 走 `var()` 链与渐变的情况），按 WCAG 对比度在白字 / 近黑字之间取一个，最后挂到弹层根节点变成 `--dsw-pri-bg` / `--dsw-pri-fg` / `--dsw-pri-hover`。CSS 只认这三个变量，于是无论什么主题按钮都读得清——包括这插件没见过的主题。读不到 token 时退回品牌蓝 + 白字，永不出现白底白字。
+
+- **新增**：`tests/theme.test.js` —— 配色矩阵（暗色反转 / 亮色 / 品牌蓝 / 解析不了）带 AA 对比度下限，另加两条结构守卫：主按钮 CSS 只许用 `--dsw-pri-*`（不许再碰 `label-on-color`），`PopView` 根节点必须注入那三个变量。
+- **修复**：截图链路此前在「说谎」。`tools/render-shots.mjs` 用的是插件自带的兜底色，主题反转这一支永远不出现，所以暗色下的回归在 README 图里看不出来。现在它注入**真实宿主暗色主题 token**（取自线上 GUI 采样：底色 `#2b2722`、primary 填充 `#fffbf3`、`label-on-color #ffffff`），并给 `accentPair` 一个返回这些值的假 `document`，让出图与桌面端走同一条配色路径。已据此重出全部截图。
+
 ## v0.8.2
 
 - **修：英文抽屉里「子代理继承」的说明被硬切**。继承区复用了分区标题的容器 `.dsw-sec-lab`，而它是 `white-space: nowrap` + `text-overflow: ellipsis`（为「分区名 + 计数」这种单行结构设计）。中文文案短，塞得下；英文 `New subagent sessions automatically get the same write boundary.` 直接溢出被裁，且 ellipsis 不会渲染在子元素上，于是断在半截单词。改为独立的 `.dsw-inherit-lab`（`flex:1; min-width:0`，允许换行）。

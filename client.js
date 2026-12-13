@@ -86,8 +86,11 @@ window.__ModuleLoader__.load({
 .dsw-btn{height:26px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;cursor:pointer;transition:background .15s ease}
 .dsw-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
-.dsw-btn--primary{background:var(--dsw-alias-button-primary-fill,#3b82f6);border-color:var(--dsw-alias-button-primary-fill,#3b82f6);color:var(--dsw-alias-label-on-color,#ffffff);font-weight:500}
-.dsw-btn--primary:hover{background:var(--dsw-alias-button-primary-hover,#2f74e8)}
+/* 主按钮：底色沿用宿主的 primary 填充 token，但前景/悬停颜色由运行时按实际底色算。
+   坑：宿主暗色主题里 --dsw-alias-button-primary-fill 解析成近白（brand-primary → neutral-bluish-50），
+   而 --dsw-alias-label-on-color 也是 #fff —— 两个 token 语义不同，硬配就是白底白字（v0.8.2 真机 bug）。 */
+.dsw-btn--primary{background:var(--dsw-pri-bg,var(--dsw-alias-button-primary-fill,#3b82f6));border-color:var(--dsw-pri-bg,var(--dsw-alias-button-primary-fill,#3b82f6));color:var(--dsw-pri-fg,#ffffff);font-weight:500}
+.dsw-btn--primary:hover{background:var(--dsw-pri-hover,var(--dsw-alias-button-primary-hover,#2f74e8))}
 .dsw-btn:disabled{opacity:.6;cursor:not-allowed}
 .dsw-empty{padding:14px 10px;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#adb2b8)}
 .dsw-empty--warn{padding:4px 10px 8px;color:var(--dsw-alias-state-error-primary,#ef4444)}
@@ -599,6 +602,110 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /* ---------------------- 主按钮对比色（深/浅主题自适应） ---------------------- */
+    const PRI_FALLBACK_FILL = "#3b82f6";
+
+    /** 解析 `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()`；其他形态返回 null（交给探针兜底）。 */
+    function parseColor(text) {
+      const s = String(text ?? "").trim();
+      if (s === "") return null;
+      const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+      if (hex) {
+        let body = hex[1];
+        if (body.length === 3 || body.length === 4) body = body.split("").map((c) => c + c).join("");
+        const a = body.length === 8 ? parseInt(body.slice(6, 8), 16) / 255 : 1;
+        return { r: parseInt(body.slice(0, 2), 16), g: parseInt(body.slice(2, 4), 16), b: parseInt(body.slice(4, 6), 16), a };
+      }
+      const fn = /^rgba?\(([^)]*)\)$/i.exec(s);
+      if (!fn) return null;
+      const parts = fn[1].split(/[\s,/]+/).filter((p) => p !== "");
+      if (parts.length < 3) return null;
+      const num = (p) => {
+        const m = /^([0-9.]+)(%?)$/.exec(p);
+        if (!m) return null;
+        const v = Number(m[1]);
+        return m[2] === "%" ? (v / 100) * 255 : v;
+      };
+      const rgb = parts.slice(0, 3).map(num);
+      if (rgb.some((v) => v === null || Number.isNaN(v))) return null;
+      const alpha = parts.length > 3 ? num(parts[3]) : 1;
+      const a = alpha === null ? 1 : alpha > 1 ? alpha / 255 : alpha;
+      return { r: rgb[0], g: rgb[1], b: rgb[2], a };
+    }
+
+    /** WCAG 相对亮度（0 = 纯黑，1 = 纯白）。 */
+    function relativeLuminance(rgb) {
+      const lin = (v) => {
+        const c = Math.max(0, Math.min(255, v)) / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
+    }
+
+    function toHex(rgb) {
+      const h2 = (v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0");
+      return `#${h2(rgb.r)}${h2(rgb.g)}${h2(rgb.b)}`;
+    }
+
+    /** 与底色混色：ratio>0 越亮（向白），ratio<0 越暗（向黑）。 */
+    function shift(rgb, ratio) {
+      const target = ratio >= 0 ? 255 : 0;
+      const k = Math.abs(ratio);
+      return { r: rgb.r + (target - rgb.r) * k, g: rgb.g + (target - rgb.g) * k, b: rgb.b + (target - rgb.b) * k };
+    }
+
+    /**
+     * 给定填充色，算出可用的一对 `{bg, fg, hover}`：
+     *  - 解析不了（未定义 / 现代色彩空间 / 透明）→ 退回品牌蓝 + 白字（永不出现白底白字）；
+     *  - 浅底（亮度 > 0.55）→ 深字，悬停压暗；深底 → 白字，悬停提亮。
+     */
+    function contrastPair(fillText) {
+      const rgb = parseColor(fillText);
+      if (!rgb || rgb.a === 0) return { bg: PRI_FALLBACK_FILL, fg: "#ffffff", hover: "#2f74e8" };
+      const lum = relativeLuminance(rgb);
+      const light = lum > 0.55;
+      return {
+        bg: toHex(rgb),
+        fg: light ? "#101114" : "#ffffff",
+        hover: toHex(shift(rgb, light ? -0.08 : 0.14)),
+      };
+    }
+
+    /** 读宿主 token → 解析成实际颜色；token 链未替换时用 1×1 探针让浏览器代算。 */
+    function resolveTokenColor(name, doc, fallbackFill) {
+      if (!doc) return null;
+      let raw = "";
+      try {
+        const cs = doc.defaultView?.getComputedStyle?.(doc.documentElement ?? doc.body);
+        raw = String(cs?.getPropertyValue?.(name) ?? "").trim();
+      } catch (e) {
+        /* 读 token 失败：继续走探针 */
+      }
+      const direct = parseColor(raw);
+      if (direct) return direct;
+      try {
+        const probe = doc.createElement("span");
+        probe.style.cssText = "position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;pointer-events:none";
+        probe.style.background = `var(${name}, ${fallbackFill})`;
+        doc.body.appendChild(probe);
+        const computed = doc.defaultView?.getComputedStyle?.(probe)?.backgroundColor ?? "";
+        probe.remove?.();
+        return parseColor(computed);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * 主按钮配色（弹层挂载时算一次；主题切换 = 重开弹层，重新算）。
+     * 真机暗色主题下 primary 填充是近白色，必须把前景一起算出来，否则就是白底白字。
+     */
+    function accentPair(doc) {
+      const d = doc || (typeof document !== "undefined" ? document : null);
+      const rgb = resolveTokenColor("--dsw-alias-button-primary-fill", d, PRI_FALLBACK_FILL);
+      return contrastPair(rgb ? toHex(rgb) : "");
+    }
+
     function PopView(props) {
       const {
         active, rows, busy, busyPath, error, note, addOpen, addPath, addBusy, addError, style,
@@ -606,6 +713,9 @@ window.__ModuleLoader__.load({
         onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick, popRef,
       } = props || {};
       const workspaceId = active?.workspaceId ?? null;
+      // 宿主主题色随明暗切换（暗色下 primary 填充是近白），前景色必须跟着实际底色算。
+      const [pair] = useState(() => accentPair());
+      const themedStyle = { ...(style ?? {}), "--dsw-pri-bg": pair.bg, "--dsw-pri-fg": pair.fg, "--dsw-pri-hover": pair.hover };
       const list = rows ?? [];
       const attention = list.filter((r) => r.group === "attention");
       const workspaceRows = list.filter((r) => r.group === "workspace");
@@ -679,7 +789,7 @@ window.__ModuleLoader__.load({
         {
           ref: popRef,
           className: "dsw-pop",
-          style,
+          style: themedStyle,
           role: "dialog",
           "aria-label": t("pop.aria"),
           tabIndex: -1,
@@ -1346,6 +1456,10 @@ window.__ModuleLoader__.load({
         Capsule,
         PopOverlay,
         CSS,
+        contrastPair,
+        parseColor,
+        relativeLuminance,
+        accentPair,
         store,
         patch,
         load,

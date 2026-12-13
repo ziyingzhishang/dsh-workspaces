@@ -4,6 +4,15 @@
 
 Versioning follows `0.x` semantics: `0.8.x` is visible fixes and polish, `0.x.0` adds capability. Every entry states the **root cause**, not just what changed — this log doubles as a decision record.
 
+## v0.8.3
+
+**Fix: in dark themes the "Add folder" button was a blank white pill.** The drawer's primary button paired `--dsw-alias-button-primary-fill` with `--dsw-alias-label-on-color`, assuming the classic "colored fill + white label" pairing. The host's dark themes invert that: the primary fill resolves to a **near-white** surface (`#f9fafb` in the bluish dark theme, `#fffbf3` in the warm one) while `label-on-color` stays `#ffffff` — white text on a white pill, i.e. the label was simply invisible. Confirmed against the real GUI: sampled pixels inside the pill are all near-white, with no glyph pixels at all.
+
+The fix does **not** hard-code another color pair (any fixed pair breaks the next theme). `client.js` now ships a small runtime helper — `parseColor` / `contrastPair` / `accentPair` — that reads the *computed* value of `--dsw-alias-button-primary-fill`, actually measures the rendered background (a canvas probe, for themes that resolve tokens through `var()` chains and gradients), then picks white or near-black by WCAG contrast, and hoists the result onto the popover root as `--dsw-pri-bg` / `--dsw-pri-fg` / `--dsw-pri-hover`. The CSS now only talks to those three variables, so the button stays legible under any theme — including themes this plugin has never seen. If the token can't be resolved at all it falls back to the brand blue with white text, never to white-on-white.
+
+- **Added**: `tests/theme.test.js` — the palette matrix (dark-inverted / light / brand-blue / unparseable) with the AA contrast floor, plus two structural guards: the primary button's CSS may only use `--dsw-pri-*` (never `label-on-color`), and `PopView`'s root must carry all three variables.
+- **Fixed**: the screenshot pipeline was lying. `tools/render-shots.mjs` rendered with the plugin's own built-in fallbacks, so the theme-inverted case never appeared and the dark-mode regression was invisible in the README images. It now injects the **real host dark theme tokens** (sampled from the live GUI: surface `#2b2722`, primary fill `#fffbf3`, `label-on-color #ffffff`) and gives `accentPair` a fake `document` that returns those values, so the generated images exercise the same color path as the desktop app. The committed screenshots are regenerated from this.
+
 ## v0.8.2
 
 - **Fix: the "subagents inherit" description was hard-clipped in the English drawer.** The inheritance block reused the section-title container `.dsw-sec-lab`, which is `white-space: nowrap` + `text-overflow: ellipsis` (designed for the single-line "section name + count" structure). The Chinese copy is short enough to fit; the English `New subagent sessions automatically get the same write boundary.` overflowed and was clipped, and because ellipsis doesn't render on child elements it broke mid-word. Now uses its own `.dsw-inherit-lab` (`flex:1; min-width:0`, wraps).
