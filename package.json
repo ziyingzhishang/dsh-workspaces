@@ -3,7 +3,7 @@
   "version": "0.8.2",
   "private": true,
   "type": "module",
-  "description": "DSH 多根工作区插件：一个会话按需授予多个可写根（sandboxPolicy.registerWritableRoot），胶囊+抽屉可视化、工作区级扇出、越界写走原生审批卡。v0.8.2：修英文继承说明被 nowrap 裁切 + 英文复数文案，并新增 README 截图生成链路。",
+  "description": "Multi-root workspaces for DeepSeek Harness: grant writable roots to a session on demand, revoke them any time, with a header capsule + drawer, workspace-level fan-out, and out-of-boundary writes routed through the host's native approval card.",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",
@@ -37,6 +37,14 @@
       "platform": "web",
       "immediately": true
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ziyingzhishang/dsh-workspaces.git"
+  },
+  "homepage": "https://github.com/ziyingzhishang/dsh-workspaces#readme",
+  "bugs": {
+    "url": "https://github.com/ziyingzhishang/dsh-workspaces/issues"
   },
   "license": "MIT",
   "keywords": [

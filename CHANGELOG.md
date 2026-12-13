@@ -1,59 +1,61 @@
-# 更新日志
+# Changelog
 
-版本号遵循 `0.x` 语义：`0.8.x` 为界面上可见的修复与打磨，`0.x.0` 为能力新增。每条都写明**根因**而不只是改了什么——这份日志同时是决策记录。
+**English · [简体中文](CHANGELOG.zh-CN.md)**
+
+Versioning follows `0.x` semantics: `0.8.x` is visible fixes and polish, `0.x.0` adds capability. Every entry states the **root cause**, not just what changed — this log doubles as a decision record.
 
 ## v0.8.2
 
-- **修：英文抽屉里「子代理继承」的说明被硬切**。继承区复用了分区标题的容器 `.dsw-sec-lab`，而它是 `white-space: nowrap` + `text-overflow: ellipsis`（为「分区名 + 计数」这种单行结构设计）。中文文案短，塞得下；英文 `New subagent sessions automatically get the same write boundary.` 直接溢出被裁，且 ellipsis 不会渲染在子元素上，于是断在半截单词。改为独立的 `.dsw-inherit-lab`（`flex:1; min-width:0`，允许换行）。
-- **修：英文文案 `1 folder(s) need re-granting`**。补单数键 `pop.desc.attentionOne`（`1 folder needs re-granting`），`n > 1` 仍走复数键。中文侧同步补键，`tests/i18n.test.js` 的键集一致性照旧守门。
-- **新增**：`tools/render-shots.mjs` + `tools/render-shots.sh` —— README 截图的生成链路。用**真实** `client.js` 组件与真实 CSS 渲染静态页（假 React 求值真模块，取 `__testViews` 的 `ChipView` / `PopView` 与 `chipState` / `rootRows` 数据流），再由 headless Chromium（2x）截图。图里的每一像素都出自线上代码，不画示意图，因此不会随代码漂移。
+- **Fix: the "subagents inherit" description was hard-clipped in the English drawer.** The inheritance block reused the section-title container `.dsw-sec-lab`, which is `white-space: nowrap` + `text-overflow: ellipsis` (designed for the single-line "section name + count" structure). The Chinese copy is short enough to fit; the English `New subagent sessions automatically get the same write boundary.` overflowed and was clipped, and because ellipsis doesn't render on child elements it broke mid-word. Now uses its own `.dsw-inherit-lab` (`flex:1; min-width:0`, wraps).
+- **Fix: English copy read `1 folder(s) need re-granting`.** Added the singular key `pop.desc.attentionOne` (`1 folder needs re-granting`); `n > 1` still uses the plural key. The Chinese dictionary got the matching key, and `tests/i18n.test.js` still guards key-set parity.
+- **Added**: `tools/render-shots.mjs` + `tools/render-shots.sh` — the README screenshot pipeline. It renders a static page with the **real** `client.js` components and real CSS (a fake React evaluates the real module and pulls `ChipView` / `PopView` from `__testViews` with the real `chipState` / `rootRows` data flow), then screenshots it with headless Chromium at 2x. Every pixel comes from shipped code — nothing is hand-drawn, so the images cannot drift from it.
 
 ## v0.8.1
 
-**修：抽屉里的字不再跟着宿主放大。** v0.8.0 打开后底部「子代理继承工作区授权」那行字明显大一圈——根因不在那一行，而在**继承**：`.dsw-pop` 从来没声明过 `font-size`，凡是没显式设字号的节点（那行标题、空态文案、路径第二行、徽标）全部继承到宿主文档默认字号（14~16px），于是跟旁边 12.5px 的目录名摆在一起像两个系统拼的。修法是**把字号钉在抽屉自己的层级里**：`.dsw-pop` 补 12px 基线兜底，新增 `.dsw-sec-title`（12.5/500，与目录行名称同级），其余按「标题 13 → 行名 12.5 → 按钮/空态 12 → 说明 11 → 路径/分区 10.5 → 徽标 10」重排为 0.5px 步进的阶梯，顺手统一了原来 10.5/11/11.5 三档混用的次级说明，并删掉 v0.8.0 重画后遗留的死样式（`.dsw-iconbtn` / `.dsw-lock` / `.dsw-ra-act` / `.dsw-btn--danger`）。从此「字号只能来自抽屉阶梯、不能来自宿主」由 `tests/css.test.js` 守门（继承链写死在表里，漏一个节点就红）。详见 `docs/dsh-workspaces-UI检讨_第三轮_字号.md`。
+**Fix: text in the drawer no longer scales with the host.** After v0.8.0 the bottom line "Subagents inherit workspace access" was visibly larger — and the root cause wasn't that line but **inheritance**: `.dsw-pop` never declared a `font-size`, so every node without an explicit size (that heading, the empty-state copy, the path line, the badges) inherited the host document default (14–16px), sitting next to 12.5px folder names like two systems stitched together. The fix **pins type to the drawer's own ladder**: `.dsw-pop` gets a 12px baseline fallback, a new `.dsw-sec-title` (12.5/500, same level as folder-row names), and everything else is re-laid out as a 0.5px-step ladder — heading 13 → row name 12.5 → buttons/empty state 12 → descriptions 11 → paths/sections 10.5 → badges 10 — which also unified the secondary text that used to mix 10.5/11/11.5 and deleted the dead styles left over from the v0.8.0 redraw (`.dsw-iconbtn` / `.dsw-lock` / `.dsw-ra-act` / `.dsw-btn--danger`). From here on "type may only come from the drawer's ladder, never from the host" is guarded by `tests/css.test.js` (the inheritance chain is written out as a table; miss one node and it fails). See `docs/dsh-workspaces-UI检讨_第三轮_字号.md`.
 
 ## v0.8.0
 
-**抽屉「看得懂、跟得上语言」**，三处改动：
+**The drawer becomes legible and language-aware**, three changes:
 
-1. **分区与路径可视**——抽屉固定宽度、按语义分三段（`工作区目录` / `本会话另加` / `需要处理`），每行第二行用 mono 小字显示真实路径（中段省略、点击复制），`W|R` 开关与「移除 / 重新授权」按行归属分段，不再混排。
-2. **文案跟随宿主语言**——client 注册进宿主 `ctx.locale` 命名空间（`dsh-workspaces`），预览/桌面 GUI 里切换中英文即时生效，宿主没有 locale 服务时静默回退到内置 zh/en 字典 + `<html lang>`。
-3. **错误码本地化**——宿主 `safety.js` / `routes.js` 只返回机器码（`not-absolute` / `outside-boundary` / `fs-unreadable` …）与原始 OS detail，人话文案移到客户端按语言映射，`error` 里不再有硬编码中文。
+1. **Sections and paths visible** — the drawer has a fixed width and is split semantically into three sections (`Workspace folders` / `Added in this session` / `Needs attention`); each row's second line shows the real path in small mono type (middle-ellipsis, click to copy); the `W|R` toggle and "Remove / Grant again" stay with their own row and section instead of mixing.
+2. **Copy follows the host language** — the client registers into the host's `ctx.locale` namespace (`dsh-workspaces`), so switching Chinese/English takes effect immediately in both preview and the desktop GUI; when the host has no locale service it silently falls back to the built-in zh/en dictionaries plus `<html lang>`.
+3. **Error codes localized** — the host's `safety.js` / `routes.js` now return only machine codes (`not-absolute` / `outside-boundary` / `fs-unreadable` …) plus the raw OS detail; human copy moved to the client and is mapped per language, so `error` no longer contains hard-coded Chinese.
 
-同时删掉 v0.6.2 的「临时添加目录」分支（原生工作区并入后它已无存在意义——未登记会话现在显示的是真实的会话边界 + 可加目录）。详见 `docs/dsh-workspaces-UI检讨_第二轮_20261211.md`。
+This also removes the v0.6.2 "temporarily add a directory" branch (pointless once native workspaces were merged in — an unregistered session now shows its real session boundary plus an add-folder affordance). See `docs/dsh-workspaces-UI检讨_第二轮_20261211.md`.
 
 ## v0.7.0
 
-**把宿主原生工作区并进来**（修真机遇到的缺陷）：以前插件只认自己的 `workspaces.yaml`，于是「新建会话」落在 DSH 自带的 `default-workspace` 上时被判成「未登记工作区」，胶囊退化成 `1 根 · 会话边界`、抽屉只有主根一行、也没有可加目录的上下文——而**它其实是原生登记过、真实可写的完整工作区**。
+**Merging in the host's native workspaces** (fixing a defect found on a real machine): the plugin used to know only its own `workspaces.yaml`, so when "new session" landed on DSH's built-in `default-workspace` it was judged an "unregistered workspace" — the capsule degraded to `1 root · session boundary`, the drawer showed only the main root row, and there was no context to add folders, **even though it was a fully registered, genuinely writable workspace**.
 
-v0.7 起工作区宇宙 = **原生 `workspaceRegistry` ∪ YAML 注册表 ∪ 覆盖层**：同一主根（按物理路径 realpath 比较，吃掉 `/tmp`→`/private/tmp` 这类差异）两源合成一个工作区，`id`/`name`/`roots` 沿用 YAML（手写优先），`nativeId`/`sessionIds` 取原生；原生独有工作区整体并入（`origin: native`）。判定顺序：**会话 id 命中 `sessionIds`（宿主 attachSession，最权威）→ 物理路径主根 → id == 目录名**。这样 `default-workspace` 也会显示完整根列表、`W|R` 可切、可「添加目录」，底部「子代理继承」也回来了。
+Since v0.7 the workspace universe = **native `workspaceRegistry` ∪ YAML registry ∪ overlay**: two sources with the same main root (compared by physical realpath, which absorbs differences like `/tmp` → `/private/tmp`) merge into one workspace, `id`/`name`/`roots` following YAML (hand-written wins), `nativeId`/`sessionIds` taken from the native registry; native-only workspaces are merged in wholesale (`origin: native`). Resolution order: **session id hits `sessionIds` (host `attachSession`, most authoritative) → physical main root → id == directory name**. So `default-workspace` now shows its full root list, `W|R` can be toggled, "Add folder" is available, and the "subagents inherit" switch at the bottom is back.
 
-宿主没挂 `workspaceRegistry` 时自动退回只认 YAML（`native.available=false` + 原因），行为与 v0.6 一致。
+When the host doesn't expose `workspaceRegistry`, it falls back to YAML-only (`native.available=false` plus a reason), behaving exactly like v0.6.
 
 ## v0.6.x
 
-- **v0.6.3**：视觉收敛——胶囊配色统一、抽屉瘦身、根行统一 `W|R`。
-- **v0.6.2**：未登记会话可临时添加目录（`/add-temp`）。
-- **v0.6.1**：真实边界——`roots` 不再是「注册表 ∪ 覆盖层」，而是 **∪ 宿主实时边界**：审批根与会话 cwd 都会出行，胶囊根数与抽屉行数永远一致；审批根可「收回」（`/revoke-grant`，不必重启）；未登记会话按会话边界显示（虚线胶囊），不再假报「未打开」。
-- **v0.6.0**：越界批准——监听 `tools/pre-execute`，界外写触发**原生审批卡**（不自建弹窗），批准即授予目标目录（不存在的目标取已存在最近祖先），拒绝直接 `deny`；`systemPrompt.context` 每轮注入可写根清单让模型知情。插件自身异常一律 `next()`，永不作放行路径。
+- **v0.6.3**: visual convergence — unified capsule colors, slimmer drawer, consistent `W|R` on root rows.
+- **v0.6.2**: unregistered sessions could temporarily add a directory (`/add-temp`).
+- **v0.6.1**: real boundaries — `roots` is no longer "registry ∪ overlay" but **∪ the host's live boundary**: approval roots and the session cwd both appear as rows, so the capsule's root count always equals the drawer's row count; approval roots can be withdrawn (`/revoke-grant`, no restart); unregistered sessions render by session boundary (dashed capsule) instead of falsely reporting "not opened".
+- **v0.6.0**: out-of-boundary approval — listens on `tools/pre-execute`; an outside write raises the **native approval card** (no custom modal), approving grants the target directory (nearest existing ancestor when it doesn't exist), denying returns `deny`; `systemPrompt.context` injects the writable-root list every turn so the model knows its boundary. Any plugin error calls `next()` — never a bypass.
 
 ## v0.5.x
 
-- **v0.5.2**：冷解析索引 `lib/cold.js`——`sessionQuery → id/cwd`，懒加载 + 4s TTL + 单飞，避免每次请求都去翻会话库。
-- **v0.5.1**：路由按 `?session=` / `body.sessionId` 解析会话，取代「取第一个 active」的猜测。
-- **v0.5.0**：Host / Client 分离——Host 出 `/api/dsh-workspaces/*` 与 `ws_workspace` 工具，Client 挂在 `conversation.session.header.actions` 槽位渲染胶囊与抽屉。
+- **v0.5.2**: cold resolution index `lib/cold.js` — `sessionQuery → id/cwd`, lazy, 4s TTL, single-flight, so requests stop walking the session database.
+- **v0.5.1**: routes resolve the session from `?session=` / `body.sessionId` instead of guessing "the first active one".
+- **v0.5.0**: Host / Client split — the host exposes `/api/dsh-workspaces/*` and the `ws_workspace` tool; the client mounts on the `conversation.session.header.actions` slot and renders the capsule and drawer.
 
 ## v0.4.0
 
-**工作区级扇出**：一个工作区 = 一个沙箱边界组。授予/撤销覆盖**同工作区所有 live 会话**（成员判定：`header.cwd` **精确等于**主根），返回 `scope.sessions` 与按根聚合的 `granted[{path,sessions}]`，部分失败不中断；`agent/created` 时 root 会话自动补授，子代理会话取决于 `subagentInherit` 开关（全局默认 `true`，可按工作区覆盖）。
+**Workspace-level fan-out**: one workspace = one sandbox-boundary group. Grant/revoke covers **every live session of the same workspace** (membership: `header.cwd` **exactly equals** the main root), returning `scope.sessions` and per-root `granted[{path,sessions}]`; partial failure doesn't abort. On `agent/created` the root session is auto-granted, and subagent sessions depend on the `subagentInherit` switch (global default `true`, overridable per workspace).
 
-> 成员判定为什么不用前缀匹配：复盘中被证明会把「cwd 在根下子目录」的外部会话误吸进来，见 `docs/授权模型检讨_20261211.md`。
+> Why membership doesn't use prefix matching: a retro proved it sucks in unrelated sessions whose cwd is a subdirectory of the root — see `docs/授权模型检讨_20261211.md`.
 
 ## v0.3.0
 
-**根实体模型**：工作区的根 = 注册表声明根 ∪ 覆盖层新增根，按 `path` 去重后同一优先级参与最长前缀匹配与自动授予；引入 `source`（`session` / `registry` / `manual` / `approval`）、`W`/`R` 语义、「移除」只删登记不删目录。
+**Root entity model**: a workspace's roots = declared roots ∪ overlay roots, deduplicated by `path` and taking part at the same priority in longest-prefix matching and auto-granting; introduces `source` (`session` / `registry` / `manual` / `approval`), the `W`/`R` semantics, and "Remove deletes the registration, not the directory".
 
 ## v0.1.0 – v0.2.0
 
-- **v0.2.0**：P0 权限边界探针（`ws_probe`：`status` / `inspect` / `grant` / `revoke`），双闸门（`DSH_WORKSPACES_PROBE=1` 或 `~/.dsh/workspaces/probe.on`），未开闸零副作用。实测结论见 `docs/P0-RESULTS.md`。
-- **v0.1.0**：单入口装配——主插件按探针闸门内部装配探针模块，避免 bundle patch 第二条条目的 subpath 解析风险。
+- **v0.2.0**: P0 permission-boundary probe (`ws_probe`: `status` / `inspect` / `grant` / `revoke`) behind two gates (`DSH_WORKSPACES_PROBE=1` or `~/.dsh/workspaces/probe.on`), with zero side effects while closed. Measurement results in `docs/P0-RESULTS.md`.
+- **v0.1.0**: single-entry assembly — the main plugin assembles the probe module internally behind its gate, avoiding subpath-resolution risk from a second entry in the bundle patch.
