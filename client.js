@@ -53,6 +53,7 @@ window.__ModuleLoader__.load({
 
 .dsw-sec{display:flex;align-items:baseline;gap:6px;padding:8px 8px 3px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-caption,#8f949b)}
 .dsw-sec-lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-inherit-lab{flex:1;min-width:0}
 .dsw-sec-n{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .dsw-rrow{display:flex;align-items:flex-start;gap:9px;padding:7px 8px;border-radius:8px;transition:background .15s ease}
 .dsw-rrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
@@ -152,6 +153,7 @@ window.__ModuleLoader__.load({
         "pop.aria": "工作区目录与写权限",
         "pop.workspaceId": "工作区 {id}",
         "pop.desc.attention": "{n} 个目录需要重新授权（重启后授权失效）",
+        "pop.desc.attentionOne": "1 个目录需要重新授权（重启后授权失效）",
         "pop.empty": "这个工作区还没有目录。",
         "pop.emptyHint": "点下方「添加目录」把项目目录加进来。",
         "pop.inherit": "子代理继承工作区授权",
@@ -252,7 +254,8 @@ window.__ModuleLoader__.load({
 
         "pop.aria": "Workspace folders and write access",
         "pop.workspaceId": "Workspace {id}",
-        "pop.desc.attention": "{n} folder(s) need re-granting (access expired after restart)",
+        "pop.desc.attention": "{n} folders need re-granting (access expired after restart)",
+        "pop.desc.attentionOne": "1 folder needs re-granting (access expired after restart)",
         "pop.empty": "This workspace has no folders yet.",
         "pop.emptyHint": "Use \u201cAdd folder\u201d below to add a project folder.",
         "pop.inherit": "Subagents inherit workspace access",
@@ -694,7 +697,7 @@ window.__ModuleLoader__.load({
               ? h("span", { className: "dsw-tag", title: t("pop.workspaceId", { id: workspaceId }) }, "DSH")
               : null,
           ),
-          attention.length > 0 ? h("div", { className: "dsw-pop-desc" }, t("pop.desc.attention", { n: attention.length })) : null,
+          attention.length > 0 ? h("div", { className: "dsw-pop-desc" }, t(attention.length === 1 ? "pop.desc.attentionOne" : "pop.desc.attention", { n: attention.length })) : null,
         ),
         h("div", { className: "dsw-pop-body" }, ...body),
         addOpen
@@ -729,7 +732,7 @@ window.__ModuleLoader__.load({
               { className: "dsw-pop-sec" },
               h(
                 "div",
-                { className: "dsw-sec-lab" },
+                { className: "dsw-inherit-lab" },
                 h("div", { className: "dsw-sec-title" }, t("pop.inherit")),
                 h("div", { className: "dsw-sec-desc" }, t("pop.inheritDesc")),
               ),

@@ -4,3 +4,6 @@ node_modules/
 probe-out/
 debug.on
 diag.log
+
+# README 截图链路生成的中间页（PNG 入库，HTML 可随时重生成）
+docs/img/*.html

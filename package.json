@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.8.0：抽屉 UI 重构（分区/路径可视/固定宽度）+ 文案跟随宿主语言（ctx.locale）+ 宿主错误码本地化。",
+  "description": "DSH 多根工作区插件：一个会话按需授予多个可写根（sandboxPolicy.registerWritableRoot），胶囊+抽屉可视化、工作区级扇出、越界写走原生审批卡。v0.8.2：修英文继承说明被 nowrap 裁切 + 英文复数文案，并新增 README 截图生成链路。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",
@@ -26,7 +26,8 @@
   "scripts": {
     "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\"",
     "test:client": "node client-smoke.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js && node --check lib/gate.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js && node --check lib/gate.js",
+    "shots": "node tools/render-shots.mjs && bash tools/render-shots.sh"
   },
   "dsh": {
     "bundle": {
@@ -36,5 +37,21 @@
       "platform": "web",
       "immediately": true
     }
-  }
+  },
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "plugin",
+    "multi-root",
+    "workspace",
+    "writable-roots",
+    "sandbox",
+    "permission-boundary",
+    "approval",
+    "agent-tooling",
+    "i18n"
+  ]
 }
