@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-workspaces",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.7.0：工作区全集以原生 WorkspaceRegistry 为准（∪ YAML ∪ 覆盖层），会话按原生 sessionIds 归属。",
+  "description": "DSH Workspaces 插件：把『多根工作区』映射为 DSH 会话级可写根（sandboxPolicy.registerWritableRoot）。v0.8.0：抽屉 UI 重构（分区/路径可视/固定宽度）+ 文案跟随宿主语言（ctx.locale）+ 宿主错误码本地化。",
   "exports": {
     ".": "./index.js",
     "./probe": "./probe/index.js",

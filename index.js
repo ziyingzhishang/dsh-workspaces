@@ -61,7 +61,7 @@ export function renderStatus(value) {
   const lines = [];
   const active = value?.active ?? {};
   const rootCount = (active.expected ?? []).length + (active.readonly ?? []).length;
-  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.7.0`);
+  lines.push(`${value?.ok ? "✅" : "⚠️"} dsh-workspaces v0.8.0`);
   lines.push(`注册表: ${value?.registryPath}${value?.registryExists ? "" : "（尚未创建）"}`);
   const native = value?.native ?? {};
   lines.push(
@@ -207,7 +207,7 @@ export function apply(ctx) {
     for (const view of views) {
       for (const path of list) {
         const result = grantRoot(services(), view.session, path, { label: options.label ?? null, source: options.source ?? "auto" });
-        results.push({ path: result.path ?? path, ok: result.ok === true, duplicate: result.duplicate === true, error: result.error, sessionId: view.id });
+        results.push({ path: result.path ?? path, ok: result.ok === true, duplicate: result.duplicate === true, code: result.code ?? null, error: result.error, sessionId: view.id });
       }
     }
     return { ...aggregate(results), sessions: views.length, results };
@@ -221,8 +221,8 @@ export function apply(ctx) {
     const results = views.map((view) => {
       const result = revokeRoot(view.session, target, options.source ?? "manual");
       // 幂等：会话本来就没持有（例如先切 R 再 remove）→ 视为成功，不算失败。
-      const idempotent = result.ok !== true && /未被授予|没有已授予的根/.test(result.error ?? "");
-      return { path: target, ok: result.ok === true || idempotent, error: idempotent ? undefined : result.error, sessionId: view.id };
+      const idempotent = result.ok !== true && result.code === "not-granted";
+      return { path: target, ok: result.ok === true || idempotent, code: idempotent ? null : result.code ?? null, error: idempotent ? undefined : result.error, sessionId: view.id };
     });
     const merged = aggregate(results);
     return { ...merged, ok: merged.failed.length === 0, sessions: views.length, results };
@@ -232,7 +232,7 @@ export function apply(ctx) {
   const snapshot = (session) => {
     const { registry, manual, settings, native, workspaces } = merged();
     const granted = session === undefined || session === null ? [] : listGrants(session);
-    // 兜底同 addTemporary：宿主没有 sandboxPolicy.resolve 时（老版本/单测替身），
+    // 兜底同 addManual：宿主没有 sandboxPolicy.resolve 时（老版本/单测替身），
     // 用本会话授予台账当边界，保证「授了就有行」；有实时边界时 activeOf 会优先用宿主裁决结果。
     const active = activeOf({ workspaces, session, granted, liveRoots: granted.map((item) => item.path) });
     const expectedRw = new Set(active.expected.map((root) => root.path));
@@ -360,13 +360,13 @@ export function apply(ctx) {
   const setMode = (session, path, mode) => {
     const target = normalizeDir(path);
     const nextMode = mode === "ro" ? "ro" : "rw";
-    if (target === "") return { ok: false, path: target, error: "缺少 path" };
-    if (mode !== "rw" && mode !== "ro") return { ok: false, path: target, error: `mode 只能是 rw/ro（收到 ${mode}）` };
+    if (target === "") return { ok: false, path: target, code: "missing-path", error: "缺少 path" };
+    if (mode !== "rw" && mode !== "ro") return { ok: false, path: target, code: "invalid-mode", error: `mode 只能是 rw/ro（收到 ${mode}）` };
     const { id, workspace, manual } = locate(target);
-    if (id === null || workspace === null) return { ok: false, path: target, error: "该路径不属于任何工作区根，无法切换模式" };
+    if (id === null || workspace === null) return { ok: false, path: target, code: "no-workspace", error: "该路径不属于任何工作区根，无法切换模式" };
     const before = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []);
     const root = before.find((item) => item.path === target);
-    if (root === undefined) return { ok: false, path: target, error: "该路径不是当前工作区的根（先添加，再切换模式）" };
+    if (root === undefined) return { ok: false, path: target, code: "not-a-root", error: "该路径不是当前工作区的根（先添加，再切换模式）" };
     if (root.source === "registry" && root.mode === nextMode && !root.overridden) {
       // 仍是覆盖层没有覆盖过的声明根且模式相同：无需写盘，但 rw 需要确保已授予（工作区扇出）。
       const granted = nextMode === "rw" ? fanoutGrant(id, [target], { label: workspace.name, source: "manual", session }) : { ok: true, failed: [], sessions: 0, failCount: 0 };
@@ -438,37 +438,37 @@ export function apply(ctx) {
    */
   const revokeSessionGrant = (session, path) => {
     const target = normalizeDir(path);
-    if (target === "") return { ok: false, path: target, error: "缺少 path" };
-    if (session === null || session === undefined) return { ok: false, path: target, error: "缺少活跃 Session 对象" };
+    if (target === "") return { ok: false, path: target, code: "missing-path", error: "缺少 path" };
+    if (session === null || session === undefined) return { ok: false, path: target, code: "no-session", error: "缺少活跃 Session 对象" };
     const cwd = normalizeDir(session.header?.cwd ?? "");
     if (target === cwd) {
-      return { ok: false, path: target, error: "会话 cwd 是沙箱主边界，收不掉；可切换只读或换会话" };
+      return { ok: false, path: target, code: "deny-main-boundary", error: "会话 cwd 是沙箱主边界，收不掉；可切换只读或换会话" };
     }
     const { id } = locate(target);
     if (id !== null) {
-      return { ok: false, path: target, error: "该路径属于已登记工作区的根：请用 W/R 或「移除」（会持久化），不走会话级收回" };
+      return { ok: false, path: target, code: "registered-root", error: "该路径属于已登记工作区的根：请用 W/R 或「移除」（会持久化），不走会话级收回" };
     }
     const record = grantRecord(session, target);
     if (record === null) {
-      return { ok: false, path: target, error: "该目录没有本会话级的授予记录（可能已收回或非本会话授予）" };
+      return { ok: false, path: target, code: "not-granted", error: "该目录没有本会话级的授予记录（可能已收回或非本会话授予）" };
     }
     const revoked = revokeRoot(session, target, "ui");
     const active = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
-    if (!revoked.ok) return { ok: false, path: target, error: revoked.error ?? "收回失败", active };
+    if (!revoked.ok) return { ok: false, path: target, code: revoked.code ?? "revoke-failed", error: revoked.error ?? "收回失败", active };
     return { ok: true, path: target, source: record.source ?? null, active };
   };
 
   /** 移除一个根（仅覆盖层新增根）：删覆盖层条目 + 撤销授予；声明根不可移除。 */
   const removeRoot = (session, path) => {
     const target = normalizeDir(path);
-    if (target === "") return { ok: false, path: target, error: "缺少 path" };
+    if (target === "") return { ok: false, path: target, code: "missing-path", error: "缺少 path" };
     const { id, workspace, manual } = locate(target);
-    if (id === null || workspace === null) return { ok: false, path: target, error: "该路径不属于任何工作区根" };
+    if (id === null || workspace === null) return { ok: false, path: target, code: "no-workspace", error: "该路径不属于任何工作区根" };
     const mergedRoots = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []);
     const root = mergedRoots.find((item) => item.path === target);
-    if (root === undefined) return { ok: false, path: target, error: "该路径不是当前工作区的根" };
+    if (root === undefined) return { ok: false, path: target, code: "not-a-root", error: "该路径不是当前工作区的根" };
     if (root.source !== "manual") {
-      return { ok: false, path: target, error: "这是注册表声明的根，不能移除；可切换为只读（R）" };
+      return { ok: false, path: target, code: "declared-root", error: "这是注册表声明的根，不能移除；可切换为只读（R）" };
     }
     const written = writeManual({ version: manual.version ?? 1, map: dropRoot(manual.map, id, target) });
     if (!written.ok) return { ok: false, path: target, error: written.error };
@@ -490,7 +490,7 @@ export function apply(ctx) {
    */
   const addManual = (session, inputPath) => {
     const guard = guardAddPath(inputPath);
-    if (!guard.ok) return { ok: false, path: "", error: guard.error };
+    if (!guard.ok) return { ok: false, path: "", code: guard.code, error: guard.error };
     try {
       // 新增根的归属 = 当前活跃工作区（按会话 cwd 解析），而不是路径本身（它还不是任何根）。
       const { workspaces, manual } = merged();
@@ -498,7 +498,7 @@ export function apply(ctx) {
       const id = active.workspaceId;
       const workspace = id === null ? null : workspaces.find((item) => item.id === id) ?? null;
       if (id === null || workspace === null) {
-        return { ok: false, path: guard.path, error: "当前不在任何已登记工作区内，无法确定把这个目录加到哪个工作区" };
+        return { ok: false, path: guard.path, code: "no-workspace", error: "当前不在任何已登记工作区内，无法确定把这个目录加到哪个工作区" };
       }
       const existing = mergeWorkspaceRoots(workspace, manual.map.get(id) ?? []).find((item) => item.path === guard.path);
       if (existing !== undefined) {
@@ -507,7 +507,7 @@ export function apply(ctx) {
         return { ...switched, duplicate: true };
       }
       const written = writeManual({ version: manual.version ?? 1, map: upsertRoot(manual.map, id, guard.path, "rw") });
-      if (!written.ok) return { ok: false, path: guard.path, error: written.error };
+      if (!written.ok) return { ok: false, path: guard.path, code: "write-failed", error: written.error };
       const result = fanoutGrant(id, [guard.path], { label: workspace.name, source: "manual", session });
       if (result.failed.length > 0) {
         // 部分失败不回滚覆盖层（同 setMode）：失败会话留 lost，重试 grant 补齐。
@@ -528,57 +528,6 @@ export function apply(ctx) {
         appliedTo: result.sessions,
         active: activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) }),
         scope: { sessions: result.sessions, failed: [] },
-      };
-    } catch (error) {
-      return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
-    }
-  };
-
-  /**
-   * v0.6.2：未登记工作区的会话「添加目录」——只对本会话做临时授权，不写覆盖层。
-   * 为什么需要：没有 workspaceId 就没有归属工作区，/add 只能 400，客户端只好把按钮藏起来，
-   * 用户看到的是「有边界、能写，但没有添加入口」。
-   * 与 addManual 的差别只在归属：source="temporary"，只登记当前会话，重开/切会话即失效；
-   * 要持久化并扇出到同区会话，得先把 cwd 登记成工作区。
-   */
-  const addTemporary = (session, inputPath) => {
-    const guard = guardAddPath(inputPath);
-    if (!guard.ok) return { ok: false, path: "", error: guard.error };
-    if (session === null || session === undefined || typeof session !== "object") {
-      return { ok: false, path: guard.path, error: "缺少活跃 Session 对象：临时授权必须绑定会话" };
-    }
-    try {
-      const active = activeOf({ workspaces: merged().workspaces, session, granted: listGrants(session) });
-      if (active.workspaceId !== null) {
-        return {
-          ok: false,
-          path: guard.path,
-          workspaceId: active.workspaceId,
-          error: "当前会话属于已登记工作区：请用「添加目录」（会持久化并扇出到同区会话）",
-        };
-      }
-      const result = grantRoot(services(), session, guard.path, { label: "临时", source: "temporary" });
-      // 兜底：老宿主没有 sandboxPolicy.resolve 时，边界读不到（activeOf 的 liveRoots 会为空），
-      // 容易造成「授予成功但抽屉没有行」。这里把本会话已授予的路径当边界兜底，有 resolve 时会被覆盖。
-      const after = activeOf({
-        workspaces: merged().workspaces,
-        session,
-        granted: listGrants(session),
-        liveRoots: listGrants(session).map((item) => item.path),
-      });
-      if (!result.ok) {
-        return { ok: false, path: guard.path, workspaceId: null, error: result.error ?? "临时授权失败", active: after };
-      }
-      return {
-        ok: true,
-        path: guard.path,
-        workspaceId: null,
-        temporary: true,
-        duplicate: result.duplicate === true,
-        error: null,
-        appliedTo: 1,
-        active: after,
-        scope: { sessions: 1, failed: [] },
       };
     } catch (error) {
       return { ok: false, path: guard.path, error: `内部异常：${error?.message ?? error}` };
@@ -869,7 +818,6 @@ export function apply(ctx) {
     ensureFor,
     revoke,
     addManual,
-    addTemporary,
     setMode,
     removeRoot,
     setInherit,

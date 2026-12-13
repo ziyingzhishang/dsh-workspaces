@@ -194,15 +194,15 @@ test("revoke-grant 边界：cwd 主边界与已登记工作区根都被拒绝并
     apply(f.ctx);
     const cwdTry = await post(f, "revoke-grant", { sessionId: "A", path: f.wsA });
     assert.equal(cwdTry.status, 400);
-    assert.match(cwdTry.body.error, /主边界/);
+    assert.equal(cwdTry.body.code, "deny-main-boundary");
 
     // 已登记工作区的另一个根（同区但非 cwd）：引导走 W/R 或「移除」。
     const registeredTry = await post(f, "revoke-grant", { sessionId: "C", path: f.wsA });
     assert.equal(registeredTry.status, 400);
-    assert.match(registeredTry.body.error, /已登记工作区/);
+    assert.equal(registeredTry.body.code, "registered-root");
 
     const missing = await post(f, "revoke-grant", { sessionId: "C" });
     assert.equal(missing.status, 400);
-    assert.match(missing.body.error, /缺少 path/);
+    assert.equal(missing.body.code, "missing-path");
   });
 });

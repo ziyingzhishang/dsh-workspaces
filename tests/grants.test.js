@@ -48,7 +48,7 @@ test("grantRoot：缺少 Session / 缺少服务 / 底层抛错时结构化失败
   const services = fakeServices();
   assert.equal(grantRoot(services, null, "/tmp/ws").ok, false);
   assert.equal(grantRoot({}, sessionA, "/tmp/ws").ok, false);
-  assert.match(grantRoot({}, sessionA, "/tmp/ws").error, /sandboxPolicy/);
+  assert.equal(grantRoot({}, sessionA, "/tmp/ws").code, "no-policy");
 
   const throwing = fakeServices({ throws: new Error("absolute path required") });
   const result = grantRoot(throwing, sessionA, "relative/path");

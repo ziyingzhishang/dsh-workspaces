@@ -21,84 +21,366 @@ window.__ModuleLoader__.load({
 
     /* ============================== 样式 ============================== */
     const CSS = `
-.dsw-chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;width:220px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
+.dsw-chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;max-width:300px;min-width:0;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
 .dsw-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
 .dsw-chip--open{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .dsw-chip--idle{border-style:dashed}
-/* v0.6.3：一个视觉语言——只要有写边界就是主色（业务蓝），不再按「是否已登记」区分颜色/虚线。 */
-.dsw-chip--on,.dsw-chip--scoped{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
+/* 一个视觉语言：有写边界即主色（业务蓝）；异常态才换警示色。 */
+.dsw-chip--on{border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
 .dsw-chip--warn{border-color:var(--dsw-alias-state-warn-primary,#f59e0b);background:var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.1))}
 .dsw-chip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#adb2b8)}
-.dsw-chip--on .dsw-chip-dot,.dsw-chip--scoped .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
+.dsw-chip--on .dsw-chip-dot{background:var(--dsw-alias-state-success-primary,#22c55e);box-shadow:0 0 0 2.5px var(--dsw-alias-state-success-tertiary,rgba(34,197,94,.16))}
 .dsw-chip--warn .dsw-chip-dot{background:var(--dsw-alias-state-warn-primary,#f59e0b);box-shadow:0 0 0 2.5px var(--dsw-alias-state-warn-tertiary,rgba(245,158,11,.16))}
-.dsw-chip-name{flex:1 1 auto;min-width:0;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsw-chip-n{flex:none;min-width:78px;text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b)}
+.dsw-chip-name{flex:0 1 auto;min-width:0;max-width:132px;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-chip-n{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b);max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .dsw-chip-caret{flex:none;font-size:9px;color:var(--dsw-alias-label-caption,#8f949b);margin-left:1px;transition:transform .15s ease}
 .dsw-chip--open .dsw-chip-caret{transform:rotate(180deg)}
+.dsw-chip:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
 
 .dsw-catch{position:fixed;inset:0;z-index:1200}
 .dsw-pop{position:fixed;z-index:1201;width:392px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2,#2c2c2e);border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));border-radius:12px;box-shadow:0 18px 44px var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42)),0 2px 8px var(--dsw-alias-bg-mask-1,rgba(0,0,0,.28));overflow:hidden;animation:dsw-pop-in .14s ease}
 @keyframes dsw-pop-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.dsw-pop:focus{outline:none}
+.dsw-pop:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
 .dsw-pop-hd{padding:12px 14px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-pop-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary,#f9fafb)}
 .dsw-pop-mark{color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px}
 .dsw-pop-desc{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#adb2b8);margin-top:5px;line-height:1.6}
 .dsw-pop-desc b{color:var(--dsw-alias-label-primary,#f9fafb);font-weight:500}
-.dsw-pop-body{padding:8px;max-height:300px;overflow:auto}
+.dsw-pop-body{padding:4px 6px 8px;max-height:320px;overflow:auto}
 .dsw-pop-ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-pop-hint{flex:1 1 100%;font-size:11px;color:var(--dsw-alias-label-caption,#8f949b);line-height:1.45}
 
-.dsw-rrow{display:flex;align-items:center;gap:9px;padding:8px;border-radius:8px;transition:background .15s ease}
+.dsw-sec{display:flex;align-items:baseline;gap:6px;padding:8px 8px 3px;font-size:10px;font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-caption,#8f949b)}
+.dsw-sec-lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-sec-n{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.dsw-rrow{display:flex;align-items:flex-start;gap:9px;padding:7px 8px;border-radius:8px;transition:background .15s ease}
 .dsw-rrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
-.dsw-ri{width:22px;height:22px;flex:none;border-radius:6px;display:grid;place-items:center;font-size:11px;color:var(--dsw-alias-label-tertiary,#adb2b8);background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.14))}
-.dsw-rb{flex:1;min-width:0}
+.dsw-rrow--main .dsw-rname{font-weight:600}
+.dsw-rrow--attention{background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.07))}
+.dsw-rrow--attention:hover{background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.12))}
+.dsw-rb{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .dsw-rn{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary,#f9fafb)}
-.dsw-ra{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}
-.dsw-tag{height:15px;padding:0 5px;border-radius:3px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));font-size:9.5px;line-height:13px;font-weight:500;color:var(--dsw-alias-label-tertiary,#adb2b8)}
+.dsw-rname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-rpath{appearance:none;border:0;background:transparent;margin:0;padding:0;text-align:left;max-width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-caption,#8f949b);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsw-rpath:hover{color:var(--dsw-alias-label-secondary,#d1d5db);text-decoration:underline}
+.dsw-rpath:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px;border-radius:3px}
+.dsw-ra{flex:none;display:flex;align-items:center;gap:6px;margin-left:auto;margin-top:1px}
+.dsw-tag{height:16px;padding:0 5px;border-radius:3px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));font-size:9.5px;line-height:14px;font-weight:500;color:var(--dsw-alias-label-tertiary,#adb2b8);white-space:nowrap}
 .dsw-tag--w{color:var(--dsw-alias-state-business-primary,#3b82f6);border-color:var(--dsw-alias-state-business-primary,#3b82f6);background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.1))}
 .dsw-tag--r{color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
 .dsw-tag--root{color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
 .dsw-tag--lost{color:var(--dsw-alias-state-error-primary,#ef4444);border-color:var(--dsw-alias-state-error-primary,#ef4444);background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.1))}
 .dsw-tag--gone{color:var(--dsw-alias-state-warn-label,#fbbf24);border-color:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .dsw-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));border-radius:6px;overflow:hidden}
-.dsw-seg button{width:26px;height:22px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;cursor:pointer}
+.dsw-seg button{min-width:24px;height:22px;padding:0 7px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:11px;white-space:nowrap;cursor:pointer}
 .dsw-seg button+button{border-left:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
-.dsw-seg button.dsw-on{background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.15));color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.dsw-seg button.dsw-on{background:var(--dsw-alias-state-business-tertiary,rgba(59,130,246,.15));color:var(--dsw-alias-state-business-primary,#3b82f6);font-weight:500}
 .dsw-seg button:disabled{cursor:not-allowed;opacity:.75}
+.dsw-seg button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:-2px}
 .dsw-linkbtn{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#3b82f6);font-size:11px;cursor:pointer;padding:2px 0}
 .dsw-linkbtn:hover{text-decoration:underline}
+.dsw-linkbtn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px;border-radius:3px}
 .dsw-linkbtn--danger{color:var(--dsw-alias-state-error-primary,#ef4444)}
 .dsw-ra-act{display:inline-flex;align-items:center;gap:8px}
 .dsw-btn{height:26px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:transparent;color:var(--dsw-alias-label-primary,#f9fafb);font-size:12px;cursor:pointer;transition:background .15s ease}
 .dsw-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+.dsw-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
 .dsw-btn--primary{background:var(--dsw-alias-button-primary-fill,#3b82f6);border-color:var(--dsw-alias-button-primary-fill,#3b82f6);color:var(--dsw-alias-label-on-color,#ffffff);font-weight:500}
 .dsw-btn--primary:hover{background:var(--dsw-alias-button-primary-hover,#2f74e8)}
 .dsw-btn--danger{color:var(--dsw-alias-state-error-primary,#ef4444);border-color:var(--dsw-alias-state-error-primary,#ef4444)}
 .dsw-btn:disabled{opacity:.6;cursor:not-allowed}
 .dsw-empty{padding:14px 10px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary,#adb2b8)}
-.dsw-pop-acts{display:flex;gap:6px;margin-left:auto}
 .dsw-empty--warn{padding:4px 10px 8px;color:var(--dsw-alias-state-error-primary,#ef4444)}
-.dsw-lock{font-size:9.5px;color:var(--dsw-alias-label-caption,#8f949b);white-space:nowrap}
+.dsw-pop-acts{display:flex;gap:6px;margin-left:auto}
 .dsw-note{padding:6px 12px;font-size:11px;color:var(--dsw-alias-state-success-primary,#22c55e);border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-addrow{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .dsw-addinput{flex:1;min-width:0;height:26px;padding:0 8px;box-sizing:border-box;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:var(--dsw-alias-bg-layer-1,#1c1c1e);color:var(--dsw-alias-label-primary,#f9fafb);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none}
 .dsw-addinput:focus{border-color:var(--dsw-alias-state-business-primary,#3b82f6)}
-.dsw-rname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsw-pop-sec{display:flex;align-items:center;gap:8px;padding:9px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
-.dsw-sec-lab{flex:1;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#d1d5db);line-height:1.4}
 .dsw-sec-desc{font-size:10.5px;color:var(--dsw-alias-label-caption,#8f949b);margin-top:2px;line-height:1.4}
 .dsw-iconbtn{width:22px;height:22px;padding:0;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary,#adb2b8);font-size:12px;line-height:1;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
 .dsw-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#f9fafb)}
 .dsw-iconbtn--danger:hover{background:var(--dsw-alias-state-error-secondary,rgba(239,68,68,.1));border-color:var(--dsw-alias-state-error-primary,#ef4444);color:var(--dsw-alias-state-error-primary,#ef4444)}
 .dsw-iconbtn:disabled{opacity:.5;cursor:not-allowed}
+.dsw-lock{font-size:9.5px;color:var(--dsw-alias-label-caption,#8f949b);white-space:nowrap}
 .dsw-switch{position:relative;flex:none;width:28px;height:16px;padding:0;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.14));cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .dsw-switch::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#adb2b8);transition:transform .15s ease,background .15s ease}
 .dsw-switch[aria-checked="true"]{background:var(--dsw-alias-state-business-primary,#3b82f6);border-color:var(--dsw-alias-state-business-primary,#3b82f6)}
 .dsw-switch[aria-checked="true"]::after{transform:translateX(12px);background:var(--dsw-alias-label-on-color,#fff)}
 .dsw-switch:disabled{opacity:.55;cursor:not-allowed}
 .dsw-switch:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}
-
 `;
+
+    /* ============================== 国际化 ============================== */
+    // 语言跟着宿主 DSH 走：优先用宿主 locale 服务（ctx.locale.bind），拿不到时退回
+    // document.documentElement.lang（宿主把 zh 同步为 zh-CN，其余为 BCP 47 原值）。
+    const NS = "dsh-workspaces";
+    const DICT = {
+      zh: {
+        "chip.workspace": "工作区",
+        "chip.title": "工作区：{name}",
+        "chip.aria": "工作区 {name}：{text}，点击查看目录与写权限",
+        "chip.empty": "无目录",
+        "chip.writable": "{n} 个可写",
+        "chip.mixed": "{rw} 可写 · {ro} 只读",
+        "chip.warn": "{n} 个待授权",
+
+        "tag.main": "主目录",
+        "tag.mainTitle": "主目录：写权限来自会话启动目录的沙箱边界，插件不能撤销",
+        "tag.readonly": "只读",
+        "tag.missing": "目录不存在",
+        "tag.needsGrant": "需授权",
+        "tag.temporary": "本会话",
+        "tag.temporaryTitle": "只授予本会话的目录（越界审批或手动添加）",
+
+        "mode.rw": "可写",
+        "mode.ro": "只读",
+
+        "row.write": "写",
+        "row.read": "读",
+        "row.modeLabel": "写权限",
+        "row.writeTitle": "切换为可写：允许本会话在此目录写入",
+        "row.writeTitleSession": "保留本会话的写授权",
+        "row.readTitle": "切换为只读：保留目录登记，收回本会话写权限",
+        "row.revokeTitle": "收回：撤销本会话对该目录的写授权",
+        "row.remove": "移除",
+        "row.removeTitle": "从工作区移除该目录（磁盘文件不受影响）",
+        "row.reapprove": "重新授权",
+        "row.copyHint": "点击复制路径",
+        "row.copied": "已复制：{name}",
+        "row.copyFailed": "复制失败，请手动选择路径",
+
+        "sec.attention": "需要处理",
+        "sec.workspace": "工作区目录",
+        "sec.extra": "本会话另加",
+
+        "pop.aria": "工作区目录与写权限",
+        "pop.workspaceId": "工作区 {id}",
+        "pop.desc.attention": "{n} 个目录需要重新授权（重启后授权失效）",
+        "pop.empty": "这个工作区还没有目录。",
+        "pop.emptyHint": "点下方「添加目录」把项目目录加进来。",
+        "pop.inherit": "子代理继承工作区授权",
+        "pop.inheritDesc": "开启后，新建的子代理会话自动获得同一写边界。",
+        "pop.saving": "保存中…",
+        "pop.add": "＋ 添加目录",
+        "pop.addPlaceholder": "绝对路径，如 ~/Documents/某项目",
+        "pop.adding": "添加中…",
+        "pop.addSubmit": "添加",
+        "pop.cancel": "取消",
+        "pop.done": "完成",
+        "pop.grantAll": "全部重新授权",
+        "pop.granting": "授权中…",
+
+        "note.granted": "已可写：{name}",
+        "note.alreadyWritable": "已是可写：{name}",
+        "note.modeChanged": "{mode}：{name}",
+        "note.removed": "已从工作区移除：{name}",
+        "note.revoked": "已收回写权限：{name}",
+        "note.inheritOn": "子代理将继承工作区授权",
+        "note.inheritOff": "子代理不再继承工作区授权",
+        "note.added": "已添加目录：{name}",
+        "note.partialGrant": "部分目录未授予：{detail}",
+
+        "err.no-session": "没有活跃会话，请稍后重试",
+        "err.missing-path": "缺少目录路径",
+        "err.missing-mode": "缺少读写模式",
+        "err.missing-enabled": "缺少开关状态",
+        "err.empty-path": "请选择或填写目录路径",
+        "err.not-absolute": "需要绝对路径（支持 ~/ 开头）",
+        "err.deny-root": "不能把根目录 / 作为可写目录",
+        "err.deny-home": "家目录范围过大，请添加其中的具体项目目录",
+        "err.deny-ancestor": "不能添加家目录的上级目录",
+        "err.deny-system": "系统目录不能作为可写目录",
+        "err.missing-dir": "目录不存在",
+        "err.symlink": "不接受符号链接，请填真实路径",
+        "err.not-dir": "不是目录",
+        "err.fs-unreadable": "无法访问：{detail}",
+        "err.no-policy": "宿主未提供沙箱策略服务",
+        "err.not-granted": "该目录没有授予本会话",
+        "err.invalid-mode": "读写模式只能是 rw / ro",
+        "err.no-workspace": "该目录不属于任何已登记工作区",
+        "err.not-a-root": "该目录不是当前工作区的根目录",
+        "err.declared-root": "这是工作区声明里的根，只能切只读，不能移除",
+        "err.deny-main-boundary": "会话主目录是沙箱边界，收不回来；可切成只读",
+        "err.registered-root": "这是已登记工作区的根，请用 W/R 或「移除」",
+        "err.grant-failed": "授权失败：{detail}",
+        "err.write-failed": "写注册表失败：{detail}",
+        "err.revoke-failed": "收回失败：{detail}",
+        "err.internal": "宿主内部错误：{detail}",
+        "err.generic": "操作失败：{detail}",
+        "err.load": "读取失败：{detail}",
+        "err.pickUnsupported": "当前环境不支持系统选目录，请手填路径",
+        "err.grantFailed": "授权失败：{detail}",
+        "err.setModeFailed": "切换失败：{detail}",
+        "err.removeFailed": "移除失败：{detail}",
+        "err.revokeFailed": "收回失败：{detail}",
+        "err.inheritFailed": "保存失败：{detail}",
+        "err.addFailed": "添加失败：{detail}",
+      },
+      en: {
+        "chip.workspace": "Workspace",
+        "chip.title": "Workspace: {name}",
+        "chip.aria": "Workspace {name}: {text}. Click to review folders and write access.",
+        "chip.empty": "No folders",
+        "chip.writable": "{n} writable",
+        "chip.mixed": "{rw} writable · {ro} read-only",
+        "chip.warn": "{n} to re-grant",
+
+        "tag.main": "Main",
+        "tag.mainTitle": "Main folder: write access comes from the session's sandbox boundary and cannot be revoked here",
+        "tag.readonly": "Read-only",
+        "tag.missing": "Missing",
+        "tag.needsGrant": "Needs access",
+        "tag.temporary": "This session",
+        "tag.temporaryTitle": "Granted to this session only (approval or manual add)",
+
+        "mode.rw": "writable",
+        "mode.ro": "read-only",
+
+        "row.write": "Write",
+        "row.read": "Read",
+        "row.modeLabel": "Write access",
+        "row.writeTitle": "Make writable: allow this session to write here",
+        "row.writeTitleSession": "Keep this session's write access",
+        "row.readTitle": "Make read-only: keep the entry, withdraw write access for this session",
+        "row.revokeTitle": "Revoke: withdraw this session's write access to this folder",
+        "row.remove": "Remove",
+        "row.removeTitle": "Remove this folder from the workspace (files on disk are untouched)",
+        "row.reapprove": "Grant again",
+        "row.copyHint": "Click to copy path",
+        "row.copied": "Copied: {name}",
+        "row.copyFailed": "Copy failed, please select the path manually",
+
+        "sec.attention": "Needs attention",
+        "sec.workspace": "Workspace folders",
+        "sec.extra": "Added in this session",
+
+        "pop.aria": "Workspace folders and write access",
+        "pop.workspaceId": "Workspace {id}",
+        "pop.desc.attention": "{n} folder(s) need re-granting (access expired after restart)",
+        "pop.empty": "This workspace has no folders yet.",
+        "pop.emptyHint": "Use \u201cAdd folder\u201d below to add a project folder.",
+        "pop.inherit": "Subagents inherit workspace access",
+        "pop.inheritDesc": "New subagent sessions automatically get the same write boundary.",
+        "pop.saving": "Saving\u2026",
+        "pop.add": "+ Add folder",
+        "pop.addPlaceholder": "Absolute path, e.g. ~/Documents/my-project",
+        "pop.adding": "Adding\u2026",
+        "pop.addSubmit": "Add",
+        "pop.cancel": "Cancel",
+        "pop.done": "Done",
+        "pop.grantAll": "Grant all again",
+        "pop.granting": "Granting\u2026",
+
+        "note.granted": "Writable: {name}",
+        "note.alreadyWritable": "Already writable: {name}",
+        "note.modeChanged": "{mode}: {name}",
+        "note.removed": "Removed from workspace: {name}",
+        "note.revoked": "Write access revoked: {name}",
+        "note.inheritOn": "Subagents will inherit workspace access",
+        "note.inheritOff": "Subagents will no longer inherit workspace access",
+        "note.added": "Folder added: {name}",
+        "note.partialGrant": "Some folders were not granted: {detail}",
+
+        "err.no-session": "No active session, please retry",
+        "err.missing-path": "Missing folder path",
+        "err.missing-mode": "Missing read/write mode",
+        "err.missing-enabled": "Missing toggle state",
+        "err.empty-path": "Choose or enter a folder path",
+        "err.not-absolute": "An absolute path is required (~/... is supported)",
+        "err.deny-root": "The filesystem root / cannot be writable",
+        "err.deny-home": "The home folder is too broad; add a specific project folder",
+        "err.deny-ancestor": "A parent of the home folder cannot be added",
+        "err.deny-system": "System folders cannot be writable",
+        "err.missing-dir": "Folder does not exist",
+        "err.symlink": "Symbolic links are not accepted; use the real path",
+        "err.not-dir": "Not a folder",
+        "err.fs-unreadable": "Cannot access: {detail}",
+        "err.no-policy": "The host sandbox policy service is unavailable",
+        "err.not-granted": "This folder is not granted to this session",
+        "err.invalid-mode": "Mode must be rw or ro",
+        "err.no-workspace": "This folder does not belong to any registered workspace",
+        "err.not-a-root": "This folder is not a root of the current workspace",
+        "err.declared-root": "This root is declared in the workspace file: switch it to read-only instead",
+        "err.deny-main-boundary": "The session folder is the sandbox boundary and cannot be revoked; make it read-only instead",
+        "err.registered-root": "This is a root of a registered workspace; use W/R or Remove",
+        "err.grant-failed": "Grant failed: {detail}",
+        "err.write-failed": "Could not write the workspace file: {detail}",
+        "err.revoke-failed": "Revoke failed: {detail}",
+        "err.internal": "Host internal error: {detail}",
+        "err.generic": "Operation failed: {detail}",
+        "err.load": "Load failed: {detail}",
+        "err.pickUnsupported": "No native folder picker in this environment; type the path instead",
+        "err.grantFailed": "Grant failed: {detail}",
+        "err.setModeFailed": "Switch failed: {detail}",
+        "err.removeFailed": "Remove failed: {detail}",
+        "err.revokeFailed": "Revoke failed: {detail}",
+        "err.inheritFailed": "Save failed: {detail}",
+        "err.addFailed": "Add failed: {detail}",
+      },
+    };
+
+    /** 宿主 locale 绑定出的翻译函数；未注入时为 null，落到内置字典。 */
+    let translate = null;
+
+    function normLang(raw) {
+      const id = String(raw === null || raw === undefined ? "" : raw).trim().toLowerCase();
+      return id.startsWith("zh") ? "zh" : "en";
+    }
+
+    function docLang() {
+      try {
+        // 没有 DOM（如冒烟测试/非浏览器环境）→ 中文，避免 Node 的 navigator.language=en 把界面切成英文。
+        if (typeof document === "undefined" || !document.documentElement) return "zh";
+        const lang = document.documentElement.lang;
+        if (typeof lang === "string" && lang !== "") return normLang(lang);
+        const nav = typeof navigator !== "undefined" && navigator ? navigator.language : "";
+        return normLang(nav);
+      } catch (e) {
+        return "zh";
+      }
+    }
+
+    /**
+     * 取文案。三路兜底：宿主 locale（跟随设置即时切换）→ 内置字典（按 html lang）→ 键名。
+     * @param {string} key 字典键
+     * @param {object} [vars] {name} 占位替换
+     */
+    function t(key, vars) {
+      let text = null;
+      if (typeof translate === "function") {
+        try {
+          const hit = translate(key);
+          if (typeof hit === "string" && hit !== "" && hit !== key) text = hit;
+        } catch (e) {
+          text = null;
+        }
+      }
+      if (text === null) {
+        const lang = docLang();
+        const table = DICT[lang] || DICT.zh;
+        text = table[key] || DICT.zh[key] || key;
+      }
+      if (vars && typeof text === "string") {
+        const names = Object.keys(vars);
+        for (let i = 0; i < names.length; i += 1) text = text.split("{" + names[i] + "}").join(String(vars[names[i]]));
+      }
+      return text;
+    }
+
+    /** 宿主失败响应 → 本地化文案：code 优先，detail 兜底。 */
+    function serverError(data, key) {
+      const code = typeof data?.code === "string" ? data.code : "";
+      const detail = typeof data?.error === "string" ? data.error : "";
+      if (code !== "") {
+        const errKey = "err." + code;
+        const text = t(errKey, { detail });
+        if (text !== errKey) return text;
+      }
+      return t(key || "err.generic", { detail });
+    }
+
 
     /* ============================== 纯数据 ============================== */
     function stripTrailingSep(input) {
@@ -126,42 +408,36 @@ window.__ModuleLoader__.load({
      *   on    正常：名称 = 工作区名 +「N 根 · 已批准」或「N 根 · M 只读」；
      *   warn  有 lost：名称 = 工作区名 +「held/N 根 · M lost」，警示色。
      */
+    /**
+     * 胶囊状态（纯函数，便于 smoke 断言）：
+     *   null        —— 没有工作区（插件只管 DSH 工作区，不猜会话目录）
+     *   on / warn / idle —— 正常 / 有目录待重新授权 / 工作区还没目录
+     */
     function chipState(active) {
       const workspaceId = active?.workspaceId ?? null;
-      // v0.6.1：根数以 active.roots 为准——审批得来的额外根现在也在里面，
-      // 旧口径（expected+extra）会把「已批准」算少，和抽屉里的行对不上。
-      const rows = Array.isArray(active?.roots) ? active.roots : null;
-      const rw = rows !== null
-        ? rows.filter((root) => root?.mode !== "ro").length
-        : (active?.expected ?? []).length + (active?.extra ?? []).length;
-      const ro = rows !== null ? rows.filter((root) => root?.mode === "ro").length : (active?.readonly ?? []).length;
-      const missing = (active?.missing ?? []).length;
-      if (workspaceId === null || workspaceId === undefined) {
-        // 未登记工作区但会话有真实写边界（cwd = workspace-write）：显示「N 根 · 会话边界」。
-        // 旧逻辑在这里直接说「未打开」，而越界审批根照样生效——用户看到 0 根却写得进去。
-        if (rows === null || rows.length === 0) {
-          return { cls: "idle", name: "工作区", text: "未打开", workspaceName: null };
-        }
-        const scoped = active?.workspaceName ?? baseName(active?.cwd ?? "");
-        return {
-          cls: "scoped",
-          name: scoped === "" ? "工作区" : scoped,
-          text: `${rw} 根 · 会话边界`,
-          workspaceName: active?.workspaceName ?? null,
-        };
-      }
-      const name = active?.workspaceName ?? "工作区";
-      if (missing > 0) {
-        const held = Math.max(0, rw - missing);
-        return { cls: "warn", name, text: `${held}/${rw} 根 · ${missing} lost`, workspaceName: active.workspaceName };
-      }
-      return { cls: "on", name, text: ro > 0 ? `${rw} 根 · ${ro} 只读` : `${rw} 根 · 已批准`, workspaceName: active.workspaceName };
+      if (workspaceId === null || workspaceId === undefined) return null;
+      const rows = Array.isArray(active?.roots) ? active.roots : [];
+      const rw = rows.filter((root) => root?.mode !== "ro").length;
+      const ro = rows.filter((root) => root?.mode === "ro").length;
+      const needsGrant = rows.filter((root) => root?.mode !== "ro" && (root?.lost === true || root?.granted === false)).length;
+      const name = active?.workspaceName ?? t("chip.workspace");
+      const base = { name, workspaceName: active?.workspaceName ?? null, title: t("chip.title", { name }), count: rows.length };
+      if (needsGrant > 0) return { ...base, cls: "warn", text: t("chip.warn", { n: needsGrant }) };
+      if (rows.length === 0) return { ...base, cls: "idle", text: t("chip.empty") };
+      if (ro > 0) return { ...base, cls: "on", text: t("chip.mixed", { rw, ro }) };
+      return { ...base, cls: "on", text: t("chip.writable", { n: rw }) };
+    }
+
+    /** 路径中段省略：保留开头与结尾，中间给「…」。 */
+    function displayPath(path) {
+      const s = String(path ?? "");
+      if (s.length <= 46) return s;
+      return `${s.slice(0, 12)}…${s.slice(-30)}`;
     }
 
     /**
-     * 根清单行（v0.3）：直接消费 active.roots（{path, mode, source, overridden, exists, granted, lost}）。
-     * 根是一等实体：W/R 只切 mode，行不因撤销而消失。兼容旧字段（expected/readonly/extra）作降级。
-     * name 取路径末段（原型行首显示的是短名，路径走等宽小字）。
+     * 目录行（v0.8.0）：直接消费 active.roots（{path, mode, source, overridden, exists, granted, lost}）。
+     * 每行给出：名称 + 标签（主目录/只读/需授权/不存在/本会话）+ 等宽路径（可点复制）+ 写/读分段 + 移除。
      */
     function rootRows(active) {
       const cwd = stripTrailingSep(active?.cwd);
@@ -170,10 +446,8 @@ window.__ModuleLoader__.load({
             path: stripTrailingSep(r?.path),
             mode: r?.mode === "ro" ? "ro" : "rw",
             exists: r?.exists !== false,
-            // v0.6.1：来源四态。registry=工作区声明根；manual=本会话添加；approval=越界审批；
-            // session=会话 cwd 本身（宿主主边界，插件收不掉）。
+            // 来源四态：registry=工作区声明；manual=本会话添加；approval=越界审批；session=会话 cwd 本身。
             source: ["manual", "approval", "temporary", "session"].includes(r?.source) ? r.source : "registry",
-            // 只有本会话级授予可收回；registry/session 由工作区声明或会话边界决定。
             revocable: r?.revocable === true,
             overridden: r?.overridden === true,
             granted: r?.granted !== false,
@@ -194,216 +468,241 @@ window.__ModuleLoader__.load({
           best = r.path.length;
         }
       }
-      return all.map((r) => ({
-        path: r.path,
-        name: baseName(r.path),
-        mode: r.mode,
-        exists: r.exists,
-        source: r.source,
-        revocable: r.revocable === true,
-        overridden: r.overridden,
-        main: r.path === mainPath,
-        lost: r.mode === "rw" && (r.lost === true || r.granted === false),
-        icon: r.path === mainPath ? "⌂" : r.mode === "rw" ? "✎" : "◻",
-      }));
+      return all.map((r) => {
+        const lost = r.mode === "rw" && (r.lost === true || r.granted === false);
+        const sessionScoped = r.source === "manual" || r.source === "approval" || r.source === "temporary";
+        return {
+          path: r.path,
+          name: baseName(r.path),
+          mode: r.mode,
+          exists: r.exists,
+          source: r.source,
+          revocable: r.revocable === true,
+          overridden: r.overridden,
+          main: r.path === mainPath,
+          lost,
+          group: lost ? "attention" : sessionScoped ? "extra" : "workspace",
+        };
+      });
     }
 
     /* ============================== 纯视图 ============================== */
     function ChipView(props) {
       const { state, open, onClick, innerRef } = props || {};
+      if (!state) return null;
+      const label = t("chip.aria", { name: state.name, text: state.text });
       return h(
         "button",
         {
           type: "button",
           ref: innerRef,
           className: `dsw-chip dsw-chip--${state.cls}${open ? " dsw-chip--open" : ""}`,
-          title: state.workspaceName ?? "工作区边界",
+          title: state.title,
+          "aria-label": label,
+          "aria-haspopup": "dialog",
+          "aria-expanded": open ? "true" : "false",
           onClick,
         },
-        h("span", { className: "dsw-chip-dot" }),
+        h("span", { className: "dsw-chip-dot", "aria-hidden": "true" }),
         h("span", { className: "dsw-chip-name" }, state.name),
         h("span", { className: "dsw-chip-n" }, state.text),
-        h("span", { className: "dsw-chip-caret" }, "▾"),
+        h("span", { className: "dsw-chip-caret", "aria-hidden": "true" }, "▾"),
       );
     }
 
     /**
-     * 根行（v0.3 / v0.6.1）。根是 {path, mode} 一等实体，W/R 只是切 mode（写覆盖层，持久化）：
-     *   - 主根：写权限来自会话 cwd 沙箱边界，插件按根撤销无效 → 只显示文字「不可撤销」，但主根若是新增根可移除；
-     *   - 其余根（声明根 / 新增根，rw 或 ro）：W=切可写并授予，R=切只读并撤销，两种状态都保留行；
-     *   - 新增根（source=manual）额外给「移除」（删覆盖层条目，行消失）；声明根不可移除；
-     *   - v0.6.1 审批根（source=approval）给「收回」：登记根从沙箱边界撤掉，行随之消失；
-     *     会话边界根（source=session）是宿主 cwd 决定的主边界，插件收不掉，只标注。
-     * lost 行优先给「重新批准」。
+     * 目录行（v0.8.0）：
+     *   - 主目录（会话 cwd 决定的边界）：只标注，不给写/读开关；
+     *   - 工作区声明目录：写/读切换（写覆盖层，持久化）；
+     *   - 本会话另加（手动/审批）：写/读切换 + 移除（收回本会话授权）；
+     *   - 待授权（lost）：优先给「重新授权」。
      */
     function RootRowView(props) {
-      const { row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant } = props || {};
+      const { row, busy, busyPath, onSetMode, onReapprove, onRemove, onCopy } = props || {};
       const r = row;
       const rowBusy = busy === true || busyPath === r.path;
-      // v0.6.3：除「主根」（会话 cwd 决定）外，每行都给 W|R，避免不同会话/不同来源的操作集不一致：
-      //   registry/manual —— W/R 切 mode（写覆盖层，持久化，行保留）；
-      //   approval/temporary —— W=已是可写（幂等），R=收回本会话授权（行随之消失）。
+      const sessionScoped = r.source === "manual" || r.source === "approval" || r.source === "temporary";
       const canToggle = r.main !== true && r.source !== "session";
-      // v0.6.3：审批/临时根的「收回」并入 R（见上），这里只保留「持久化新增根」的移除入口，
-      // 避免同一行出现两个语义相近的删除类图标。
-      const canDrop = r.source === "manual";
-      const dropTitle = "移除该根（从覆盖层删除，不删磁盘目录）";
+
+      const tags = [];
+      if (r.main) tags.push(h("span", { key: "main", className: "dsw-tag dsw-tag--root", title: t("tag.mainTitle") }, t("tag.main")));
+      if (sessionScoped) tags.push(h("span", { key: "tmp", className: "dsw-tag dsw-tag--w", title: t("tag.temporaryTitle") }, t("tag.temporary")));
+      if (r.mode === "ro") tags.push(h("span", { key: "ro", className: "dsw-tag dsw-tag--r" }, t("tag.readonly")));
+      if (!r.exists) tags.push(h("span", { key: "gone", className: "dsw-tag dsw-tag--gone" }, t("tag.missing")));
+      if (r.lost) tags.push(h("span", { key: "lost", className: "dsw-tag dsw-tag--lost" }, t("tag.needsGrant")));
+
+      const reapprove = r.lost
+        ? h(
+            "button",
+            { type: "button", className: "dsw-linkbtn", disabled: rowBusy, onClick: () => onReapprove?.(r.path) },
+            t("row.reapprove"),
+          )
+        : null;
 
       const seg = canToggle
         ? h(
             "div",
-            { className: "dsw-seg" },
+            { className: "dsw-seg", role: "group", "aria-label": t("row.modeLabel") },
             h(
               "button",
               {
                 type: "button",
                 className: r.mode === "rw" ? "dsw-on" : "",
-                disabled: rowBusy,
                 "aria-pressed": r.mode === "rw" ? "true" : "false",
-                title: "可写：授予本会话写权限（写覆盖层，持久化）",
+                disabled: rowBusy,
+                title: sessionScoped ? t("row.writeTitleSession") : t("row.writeTitle"),
                 onClick: () => onSetMode?.(r.path, "rw", r.source),
               },
-              "W",
+              t("row.write"),
             ),
             h(
               "button",
               {
                 type: "button",
                 className: r.mode === "ro" ? "dsw-on" : "",
-                disabled: rowBusy,
                 "aria-pressed": r.mode === "ro" ? "true" : "false",
-                title: r.source === "approval" || r.source === "temporary" ? "只读：收回本会话对该目录的写授权" : "只读：撤销本会话对该根的写授权（写覆盖层，持久化）",
+                disabled: rowBusy,
+                title: sessionScoped ? t("row.revokeTitle") : t("row.readTitle"),
                 onClick: () => onSetMode?.(r.path, "ro", r.source),
               },
-              "R",
+              t("row.read"),
             ),
           )
         : null;
 
-      const dropBtn = canDrop
+      const dropBtn = sessionScoped
         ? h(
             "button",
-            {
-              type: "button",
-              className: "dsw-iconbtn dsw-iconbtn--danger",
-              disabled: rowBusy,
-              title: dropTitle,
-              "aria-label": dropTitle,
-              onClick: () => onRemove?.(r.path),
-            },
-            "⊖",
+            { type: "button", className: "dsw-linkbtn dsw-linkbtn--danger", disabled: rowBusy, title: t("row.removeTitle"), onClick: () => onRemove?.(r.path) },
+            t("row.remove"),
           )
         : null;
 
-      const lock =
-        !canToggle && !canDrop
-          ? h("span", { className: "dsw-lock", title: "主根的写权限来自会话 cwd 的沙箱边界，插件按根撤销无效" }, "不可撤销")
-          : null;
-
-      const reapprove = r.lost
-        ? h(
-            "button",
-            { type: "button", className: "dsw-linkbtn", disabled: rowBusy, onClick: () => onReapprove?.(r.path) },
-            "重新批准",
-          )
-        : null;
+      const pathBtn = h(
+        "button",
+        {
+          type: "button",
+          className: "dsw-rpath",
+          title: typeof onCopy === "function" ? `${r.path}\n${t("row.copyHint")}` : r.path,
+          onClick: () => onCopy?.(r.path),
+        },
+        displayPath(r.path),
+      );
 
       return h(
         "div",
-        { className: `dsw-rrow${r.main ? " dsw-rrow--main" : ""}`, title: r.path },
-        h("div", { className: "dsw-ri" }, r.icon),
+        { className: `dsw-rrow${r.main ? " dsw-rrow--main" : ""}${r.lost ? " dsw-rrow--attention" : ""}` },
         h(
           "div",
           { className: "dsw-rb" },
-          h(
-            "div",
-            { className: "dsw-rn" },
-            h("span", { className: "dsw-rname" }, r.name),
-            r.source === "temporary" ? h("span", { className: "dsw-tag dsw-tag--w", title: "仅本会话有效，重开会话失效" }, "临时") : null,
-            r.mode === "ro" ? h("span", { className: "dsw-tag dsw-tag--r" }, "只读") : null,
-            !r.exists ? h("span", { className: "dsw-tag dsw-tag--gone" }, "目录不存在") : null,
-            r.lost ? h("span", { className: "dsw-tag dsw-tag--lost" }, "lost") : null,
-          ),
+          h("div", { className: "dsw-rn" }, h("span", { className: "dsw-rname", title: r.name }, r.name), tags),
+          pathBtn,
         ),
-        h("div", { className: "dsw-ra" }, reapprove, seg, dropBtn, lock),
+        h("div", { className: "dsw-ra" }, reapprove, seg, dropBtn),
       );
     }
 
     function PopView(props) {
       const {
-        active, rows, busy, busyPath, error, note,
-        addOpen, addPath, addBusy, addError, style,
-        onGrant, onReapprove, onSetMode, onRemove, onRevokeGrant, onClose, onToggleInherit, inheritBusy,
-        onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick,
+        active, rows, busy, busyPath, error, note, addOpen, addPath, addBusy, addError, style,
+        onGrant, onReapprove, onSetMode, onRemove, onCopy, onClose, onToggleInherit, inheritBusy,
+        onToggleAdd, onAddChange, onAddSubmit, onAddCancel, onPick, canPick, popRef,
       } = props || {};
       const workspaceId = active?.workspaceId ?? null;
-      const unregistered = active?.unregistered === true;
-      const missingCount = (active?.missing ?? []).length;
-      const rwCount = (active?.expected ?? []).length + (active?.extra ?? []).length;
+      const list = rows ?? [];
+      const attention = list.filter((r) => r.group === "attention");
+      const workspaceRows = list.filter((r) => r.group === "workspace");
+      const extraRows = list.filter((r) => r.group === "extra");
       const scope = workspaceId !== null && active?.scope ? active.scope : null;
+      const name = active?.workspaceName ?? t("chip.workspace");
 
-      // v0.6.3 视觉瘦身：正常态不写说明文字（行本身就是说明），只在「需要用户处理」时给一行提示。
-      let desc = null;
-      if (missingCount > 0) desc = `${missingCount} 个根待重新批准`;
-      else if (workspaceId === null) desc = unregistered ? "会话边界 · 未登记为工作区" : "cwd 不在任何工作区内";
+      const rowViews = (items) =>
+        items.map((row) =>
+          h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove, onRemove, onCopy }),
+        );
 
-      // 底栏只留「添加」与「完成」：逐根移除即可，不做一键全撤。
-      // v0.6.2：未登记会话同样给「添加目录」，走 /add-temp 只授本会话（不写覆盖层）。
-      const canAdd = workspaceId !== null || unregistered;
-      const buttons = [];
-      if (canAdd) {
-        const addLabel = addOpen ? "收起输入" : "＋ 添加目录";
-        const addClick = addOpen || canPick !== true ? onToggleAdd : onPick;
-        buttons.push(h("button", { key: "add", type: "button", className: "dsw-btn", onClick: addClick }, addLabel));
+      const section = (key, label, items) =>
+        h(
+          "div",
+          { key, className: "dsw-sec" },
+          h("span", { className: "dsw-sec-lab" }, label),
+          h("span", { className: "dsw-sec-n" }, String(items.length)),
+        );
+
+      // 只有一类时不加分类标题（单工作区常见形态，标题反而添噪）。
+      const grouped = attention.length > 0 || extraRows.length > 0;
+      const body = [];
+      if (list.length === 0) {
+        body.push(
+          h(
+            "div",
+            { key: "empty", className: "dsw-empty" },
+            h("div", null, t("pop.empty")),
+            h("div", { className: "dsw-sec-desc" }, t("pop.emptyHint")),
+          ),
+        );
+      } else {
+        if (attention.length > 0) body.push(section("sec-attention", t("sec.attention"), attention), ...rowViews(attention));
+        if (workspaceRows.length > 0) {
+          if (grouped) body.push(section("sec-workspace", t("sec.workspace"), workspaceRows));
+          body.push(...rowViews(workspaceRows));
+        }
+        if (extraRows.length > 0) body.push(section("sec-extra", t("sec.extra"), extraRows), ...rowViews(extraRows));
       }
-      if (workspaceId !== null && missingCount > 0) {
+
+      const buttons = [];
+      if (attention.length > 0) {
         buttons.push(
           h(
             "button",
-            { key: "grant", type: "button", className: "dsw-btn dsw-btn--primary", disabled: busy, onClick: onGrant },
-            busy ? "批准中…" : "全部重新批准",
+            { key: "all", type: "button", className: "dsw-btn", disabled: busy, onClick: () => onGrant?.() },
+            busy ? t("pop.granting") : t("pop.grantAll"),
           ),
         );
       }
-      buttons.push(h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, "完成"));
+      if (!addOpen) {
+        buttons.push(
+          h(
+            "button",
+            {
+              key: "add",
+              type: "button",
+              className: "dsw-btn dsw-btn--primary",
+              disabled: addBusy || busy,
+              onClick: canPick === true ? onPick : onToggleAdd,
+            },
+            t("pop.add"),
+          ),
+        );
+      }
+      buttons.push(h("button", { key: "done", type: "button", className: "dsw-btn", onClick: onClose }, t("pop.done")));
 
       return h(
         "div",
-        { className: "dsw-pop", role: "dialog", style },
+        {
+          ref: popRef,
+          className: "dsw-pop",
+          style,
+          role: "dialog",
+          "aria-label": t("pop.aria"),
+          tabIndex: -1,
+          onClick: (e) => e?.stopPropagation?.(),
+        },
         h(
           "div",
           { className: "dsw-pop-hd" },
           h(
             "div",
-            {
-              className: "dsw-pop-title",
-              title:
-                workspaceId !== null
-                  ? `工作区 id：${workspaceId}${active?.origin ? ` · 来源 ${active.origin}` : ""}`
-                  : "会话实时边界：把该 cwd 建成 DSH 项目（或在 workspaces.yaml 声明）后，即可用 W/R 与子代理继承完整管理",
-            },
-            h("span", null, active?.workspaceName ?? "未匹配工作区"),
+            { className: "dsw-pop-title" },
+            h("span", { className: "dsw-pop-mark", "aria-hidden": "true" }, "▤"),
+            h("span", { className: "dsw-rname", title: name }, name),
+            workspaceId !== null
+              ? h("span", { className: "dsw-tag", title: t("pop.workspaceId", { id: workspaceId }) }, "DSH")
+              : null,
           ),
-          h("div", { className: "dsw-pop-desc" }, desc),
+          attention.length > 0 ? h("div", { className: "dsw-pop-desc" }, t("pop.desc.attention", { n: attention.length })) : null,
         ),
-        h(
-          "div",
-          { className: "dsw-pop-body" },
-          (rows ?? []).length > 0
-            ? (rows ?? []).map((row) =>
-                h(RootRowView, { key: row.path, row, busy, busyPath, onSetMode, onReapprove, onRemove, onRevokeGrant }),
-              )
-            : h(
-                "div",
-                { className: "dsw-empty" },
-                unregistered
-                  ? "会话边界来自 cwd。把它建成 DSH 项目（或在 workspaces.yaml 声明）后，这里就会变成可管理的根列表。"
-                  : workspaceId === null
-                    ? "把该目录建成 DSH 项目（或在 workspaces.yaml 声明）后，会话 cwd 命中即自动识别为工作区。"
-                    : "该工作区没有登记任何根目录。",
-              ),
-          error ? h("div", { className: "dsw-empty" }, error) : null,
-        ),
+        h("div", { className: "dsw-pop-body" }, ...body),
         addOpen
           ? h(
               "div",
@@ -412,7 +711,8 @@ window.__ModuleLoader__.load({
                 className: "dsw-addinput",
                 type: "text",
                 spellCheck: false,
-                placeholder: "绝对路径，如 ~/Documents/某项目",
+                "aria-label": t("pop.add"),
+                placeholder: t("pop.addPlaceholder"),
                 value: addPath ?? "",
                 onChange: (e) => onAddChange?.(e?.target?.value ?? ""),
                 onKeyDown: (e) => {
@@ -422,36 +722,33 @@ window.__ModuleLoader__.load({
               h(
                 "button",
                 { type: "button", className: "dsw-btn dsw-btn--primary", disabled: addBusy, onClick: onAddSubmit },
-                addBusy ? "添加中…" : "添加",
+                addBusy ? t("pop.adding") : t("pop.addSubmit"),
               ),
-              h("button", { type: "button", className: "dsw-btn", onClick: onAddCancel }, "取消"),
+              h("button", { type: "button", className: "dsw-btn", onClick: onAddCancel }, t("pop.cancel")),
             )
           : null,
         addError ? h("div", { className: "dsw-empty dsw-empty--warn" }, addError) : null,
-        note ? h("div", { className: "dsw-note" }, note) : null,
+        note ? h("div", { className: "dsw-note", role: "status" }, note) : null,
         scope
           ? h(
               "div",
               { className: "dsw-pop-sec" },
               h(
                 "div",
-                {
-                  className: "dsw-sec-lab",
-                  title: `新建子代理会话是否自动继承本工作区授权（已授的不会回收）· 同区 ${scope.sessions} 个 live 会话`,
-                },
-                "子代理继承",
+                { className: "dsw-sec-lab" },
+                h("div", null, t("pop.inherit")),
+                h("div", { className: "dsw-sec-desc" }, t("pop.inheritDesc")),
               ),
               scope.settingsErrors?.length
-                ? h("span", { className: "dsw-tag dsw-tag--lost", title: scope.settingsErrors.join("；") }, "设置文件异常")
+                ? h("span", { className: "dsw-tag dsw-tag--lost", title: scope.settingsErrors.join("; ") }, "!")
                 : null,
               h("button", {
                 type: "button",
                 className: "dsw-switch",
                 role: "switch",
                 "aria-checked": scope.subagentInherit ? "true" : "false",
-                "aria-label": "子代理继承",
+                "aria-label": t("pop.inherit"),
                 disabled: busy || inheritBusy === true,
-                title: "控制新出现的子代理会话是否自动继承本工作区授权（已授的不会回收）",
                 onClick: onToggleInherit,
               }),
             )
@@ -459,8 +756,8 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dsw-pop-ft" },
-          inheritBusy === true ? h("div", { className: "dsw-pop-hint" }, "设置保存中…") : null,
-          h("div", { className: "dsw-pop-acts" }, buttons),
+          inheritBusy === true ? h("div", { className: "dsw-pop-hint" }, t("pop.saving")) : null,
+          h("div", { className: "dsw-pop-acts" }, ...buttons),
         ),
       );
     }
@@ -554,7 +851,7 @@ window.__ModuleLoader__.load({
 
     // 客户端版本戳（v0.5.1）：每个请求都带 cv=，host 侧诊断日志据此判断
     // 「浏览器里跑的是新版还是被缓存的旧 bundle」——旧 bundle 不会带这个参数。
-    const CLIENT_VERSION = "0.7.0";
+    const CLIENT_VERSION = "0.8.0";
 
     /** 给服务端请求挂上当前会话（没有则原样返回，服务端回落绑定会话）。 */
     function withSession(url) {
@@ -577,7 +874,7 @@ window.__ModuleLoader__.load({
             const data = await res.json();
             patch({ active: data?.active ?? null, settings: data?.settings ?? null, error: "", loaded: true });
           } catch (e) {
-            patch({ error: `读取失败：${e?.message ?? e}`, loaded: true });
+            patch({ error: errText(e, "err.load"), loaded: true });
           } finally {
             inFlight = null;
           }
@@ -600,9 +897,32 @@ window.__ModuleLoader__.load({
         data = null;
       }
       if (!res.ok && res.status !== 207) {
-        throw new Error(data?.error ?? `HTTP ${res.status}`);
+        const err = new Error(typeof data?.error === "string" && data.error !== "" ? data.error : `HTTP ${res.status}`);
+        err.code = typeof data?.code === "string" ? data.code : null;
+        err.detail = typeof data?.error === "string" ? data.error : null;
+        throw err;
       }
       return data;
+    }
+
+    /**
+     * 宿主失败 → 文案。三路：抛出错误带的 code → 响应体的 code → 原始 detail 兜底。
+     * @param {any} e 捕获到的错误（可带 code/detail）
+     * @param {string} key 兜底字典键
+     */
+    function errText(e, key) {
+      const code = typeof e?.code === "string" ? e.code : "";
+      if (code !== "") {
+        const text = t("err." + code);
+        if (text !== "err." + code) return text;
+      }
+      const detail = typeof e?.detail === "string" && e.detail !== "" ? e.detail : typeof e?.message === "string" ? e.message : String(e);
+      return t(key, { detail });
+    }
+
+    /** 响应体 ok:false 时的文案（不走异常路径的接口）。 */
+    function bodyError(data, key) {
+      return serverError(data, key);
     }
 
     /** 行内回执：2.6s 后自动消失（不打断右侧列表）。 */
@@ -622,136 +942,141 @@ window.__ModuleLoader__.load({
       patch({ busy: only === null, busyPath: only, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/grant", only ? { path: only } : {});
-        if (data?.failed?.length > 0) {
-          patch({ error: `部分根未授予：${data.failed.map((item) => item.error).join("；")}` });
+        if (Array.isArray(data?.failed) && data.failed.length > 0) {
+          const detail = data.failed.map((item) => item?.code || item?.error).filter(Boolean).join("; ");
+          patch({ error: t("note.partialGrant", { detail }) });
         } else if (only !== null) {
           const entry = (data?.granted ?? []).find((item) => item.path === only) ?? null;
-          flashNote(entry?.duplicate === true ? `已是可写：${baseName(only)}` : `已授予可写：${baseName(only)}`);
+          const name = baseName(only);
+          flashNote(entry?.duplicate === true ? t("note.alreadyWritable", { name }) : t("note.granted", { name }));
         }
         await load();
       } catch (e) {
-        patch({ error: `授予失败：${e?.message ?? e}` });
+        patch({ error: errText(e, "err.grantFailed") });
       } finally {
-        patch({ busy: Boolean(store.busy), busyPath: null });
+        patch({ busy: false, busyPath: null });
       }
     }
 
-    /** 切根的读写模式（v0.3：写覆盖层，持久化）。 */
     /**
-     * W/R 的统一入口（v0.6.3）。同一条根行的两种来源，动作映射不同：
+     * W/R 的统一入口。同一条目录行的两种来源，动作映射不同：
      *   registry/manual —— 切 mode（写覆盖层，持久化，行保留）；
      *   approval/temporary —— R 是「收回本会话的沙箱授权」（行随之消失），W 已是可写（幂等）。
-     * 这样无论会话是否已登记工作区、根来自声明还是审批，每行都只有同一组 W|R 两个动作。
      */
     async function setMode(path, mode, source) {
       const sessionScoped = source === "approval" || source === "temporary";
       if (sessionScoped && mode !== "ro") {
-        flashNote(`已可写：${baseName(path)}`);
+        flashNote(t("note.granted", { name: baseName(path) }));
         return;
       }
       if (sessionScoped) return revokeGrant(path);
       patch({ busy: true, busyPath: path, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/setmode", { path, mode: mode === "ro" ? "ro" : "rw" });
-        if (data?.ok === false) patch({ error: data?.error ?? "切换失败" });
-        else flashNote(`${data?.changed === false ? "已是" : "已切换为"}${mode === "ro" ? "只读" : "可写"}：${baseName(path)}`);
+        if (data?.ok === false) patch({ error: bodyError(data, "err.setModeFailed") });
+        else flashNote(t("note.modeChanged", { mode: t(mode === "ro" ? "mode.ro" : "mode.rw"), name: baseName(path) }));
         await load();
       } catch (e) {
-        patch({ error: `切换失败：${e?.message ?? e}` });
+        patch({ error: errText(e, "err.setModeFailed") });
       } finally {
         patch({ busy: false, busyPath: null });
       }
     }
 
-    /** 移除新增根（删覆盖层登记 + 撤销授予）。 */
+    /** 移除目录（删覆盖层登记 + 撤销本会话授予）。 */
     async function removeRoot(path) {
       patch({ busy: true, busyPath: path, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/remove", { path });
-        if (data?.ok === false) patch({ error: data?.error ?? "移除失败" });
-        else flashNote(`已移除：${baseName(path)}`);
+        if (data?.ok === false) patch({ error: bodyError(data, "err.removeFailed") });
+        else flashNote(t("note.removed", { name: baseName(path) }));
         await load();
       } catch (e) {
-        patch({ error: `移除失败：${e?.message ?? e}` });
+        patch({ error: errText(e, "err.removeFailed") });
       } finally {
         patch({ busy: false, busyPath: null });
       }
     }
 
     /**
-     * 收回越界审批得来的额外根（v0.6.1）：撤销的是宿主 sandboxPolicy 登记，不动磁盘与注册表。
-     * 为什么单独一个动作：它既不是覆盖层条目（不能走「移除」），也不该走 W/R（那会写覆盖层）。
+     * 收回本会话级授予（手动添加 / 越界审批得来的目录）：撤销宿主 sandboxPolicy 登记，
+     * 不动磁盘与工作区注册表。
      */
     async function revokeGrant(path) {
       patch({ busy: true, busyPath: path, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/revoke-grant", { path });
-        if (data?.ok === false) patch({ error: data?.error ?? "收回失败" });
-        else flashNote(`已收回：${baseName(path)}`);
+        if (data?.ok === false) patch({ error: bodyError(data, "err.revokeFailed") });
+        else flashNote(t("note.revoked", { name: baseName(path) }));
         await load();
       } catch (e) {
-        patch({ error: `收回失败：${e?.message ?? e}` });
+        patch({ error: errText(e, "err.revokeFailed") });
       } finally {
         patch({ busy: false, busyPath: null });
       }
     }
 
-    /** v0.4：切换「子代理是否自动继承工作区授权」（写 settings.yaml 工作区覆盖）。 */
+    /** 切换「子代理是否自动继承工作区授权」（写 settings 工作区覆盖）。 */
     async function toggleInherit() {
       const current = store.active?.scope?.subagentInherit;
       if (typeof current !== "boolean" || store.busyInherit === true) return;
       patch({ busyInherit: true, error: "" });
       try {
         const data = await postJson("/api/dsh-workspaces/inherit", { enabled: !current });
-        if (data?.ok === false) patch({ error: data?.error ?? "设置失败" });
-        else flashNote(`子代理${data?.subagentInherit === true ? "继承" : "不继承"}工作区授权（新会话生效）`);
+        if (data?.ok === false) patch({ error: bodyError(data, "err.inheritFailed") });
+        else flashNote(t(data?.subagentInherit === true ? "note.inheritOn" : "note.inheritOff"));
         await load();
       } catch (e) {
-        patch({ error: `设置失败：${e?.message ?? e}` });
+        patch({ error: errText(e, "err.inheritFailed") });
       } finally {
         patch({ busyInherit: false });
       }
     }
 
-    /** 撤销单根本会话授权（= 切成只读，兼容旧调用）。 */
-    async function revoke(path) {
-      patch({ busy: true, busyPath: path, error: "" });
+    /** 路径复制（点等宽路径小字）：clipboard API，失败回退 execCommand，再失败给手选提示。 */
+    async function copyPath(path) {
+      const text = String(path ?? "");
+      if (text === "") return;
+      const name = baseName(text) === "" ? text : baseName(text);
       try {
-        const data = await postJson("/api/dsh-workspaces/revoke", { path });
-        flashNote(data?.ok === false ? data?.error ?? "该根当前未授予" : `已设为只读：${baseName(path)}`);
-        await load();
+        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(text);
+        } else if (typeof document !== "undefined" && document.body && typeof document.execCommand === "function") {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        } else {
+          throw new Error("no clipboard");
+        }
+        flashNote(t("row.copied", { name }));
       } catch (e) {
-        patch({ error: `撤销失败：${e?.message ?? e}` });
-      } finally {
-        patch({ busy: false, busyPath: null });
+        flashNote(t("row.copyFailed"));
       }
     }
 
     /**
-     * 主动批准一个任意目录（会话级，不写注册表）：等价于人工授权一次。
-     * pickedPath 有值时直接用它（原生选目录的返回值），否则读文本框。
+     * 把目录加进当前 DSH 工作区（会话级授予 + 写覆盖层登记）。
+     * 插件只面向 DSH 工作区目录：没有工作区的会话不提供加目录入口。
      */
     async function addDir(pickedPath) {
       const value = (typeof pickedPath === "string" && pickedPath !== "" ? pickedPath : (store.addPath ?? "")).trim();
       if (value === "") {
-        patch({ addError: "请选择一个目录" });
+        patch({ addError: t("err.empty-path") });
         return;
       }
       patch({ addBusy: true, addError: "" });
-      // v0.6.2：已登记工作区走 /add（写覆盖层，持久化）；未登记会话走 /add-temp（只授本会话）。
-      const temporary = (store.active?.workspaceId ?? null) === null;
-      const url = temporary ? "/api/dsh-workspaces/add-temp" : "/api/dsh-workspaces/add";
       try {
-        const data = await postJson(url, { path: value });
+        const data = await postJson("/api/dsh-workspaces/add", { path: value });
         patch({ addOpen: false, addPath: "" });
         await load();
-        flashNote(
-          temporary
-            ? `已临时授权（仅本会话）：${baseName(data?.path ?? value)}`
-            : `已批准为新根：${baseName(data?.path ?? value)}`,
-        );
+        flashNote(t("note.added", { name: baseName(data?.path ?? value) }));
       } catch (e) {
-        patch({ addError: `添加失败：${e?.message ?? e}` });
+        patch({ addError: errText(e, "err.addFailed") });
       } finally {
         patch({ addBusy: false });
       }
@@ -786,7 +1111,7 @@ window.__ModuleLoader__.load({
       patch({ addError: "", note: "" });
       const picked = await pickDir();
       if (picked === undefined) {
-        patch({ addOpen: true, addError: "", note: "当前环境不支持原生选目录，请手填路径" });
+        patch({ addOpen: true, addError: "", note: t("err.pickUnsupported") });
         return;
       }
       if (picked === null) return; // 取消
@@ -872,6 +1197,14 @@ window.__ModuleLoader__.load({
     function PopOverlay() {
       const state = useStore();
       const vp = useViewport();
+      const popRef = useRef(null);
+
+      // 打开后把焦点放进弹层（键盘可 Tab 遍历行内按钮；ESC 收起）。
+      useEffect(() => {
+        if (!state.open) return;
+        const node = popRef.current;
+        if (node && typeof node.focus === "function") node.focus();
+      }, [state.open]);
 
       // ESC 关闭。
       useEffect(() => {
@@ -916,12 +1249,13 @@ window.__ModuleLoader__.load({
           onReapprove: (path) => grant(path),
           onSetMode: (path, mode, source) => setMode(path, mode, source),
           onRemove: (path) => removeRoot(path),
-          onRevokeGrant: (path) => revokeGrant(path),
+          onCopy: (path) => copyPath(path),
+          popRef,
           onToggleInherit: () => toggleInherit(),
           inheritBusy: state.busyInherit === true,
           onPick: () => pickAndAdd(),
           canPick: env.canPick === true,
-          onClose: () => patch({ open: false, addOpen: false, addPath: "", addError: "" }),
+          onClose: () => patch({ open: false, addOpen: false, addPath: "", addError: "", note: "" }),
           onToggleAdd: () => patch({ addOpen: !store.addOpen, addPath: "", addError: "", note: "" }),
           onAddChange: (value) => patch({ addPath: value, addError: "" }),
           onAddSubmit: () => addDir(),
@@ -957,12 +1291,39 @@ window.__ModuleLoader__.load({
         } catch (e) {
           env.canPick = false;
         }
-        const disposers = [
+        // 文案跟随宿主语言：注册进宿主 locale 命名空间后，设置里切语言即时生效。
+        // 宿主没有 locale 服务（旧版本）时静默降级到内置字典 + <html lang>。
+        const disposers = [];
+        try {
+          const locale = ctx?.locale;
+          if (locale && typeof locale.register === "function" && typeof locale.bind === "function") {
+            try {
+              const off = locale.register("dsh-workspaces", { zh: DICT.zh, en: DICT.en });
+              if (typeof off === "function") disposers.push(off);
+            } catch (e) {
+              // 已注册过（热更新/重复 apply）：直接绑定即可
+            }
+            translate = locale.bind("dsh-workspaces");
+            if (typeof locale.subscribe === "function") {
+              const unsubscribe = locale.subscribe(() => {
+                try {
+                  emit();
+                } catch (err) {
+                  /* ignore */
+                }
+              });
+              if (typeof unsubscribe === "function") disposers.push(unsubscribe);
+            }
+          }
+        } catch (e) {
+          translate = null;
+        }
+        disposers.push(
           // 唯一挂点：右侧 utilities（「···」区）。actions 槽是标题紧邻区，挂那里会跟着标题宽度漂移。
           registerSlot(ctx, "conversation.session.header.utilities", "dsh-workspaces", Capsule, 40),
           // popover：宿主根层，位置由胶囊 rect 计算，避免 header 包含块裁切。
           registerSlot(ctx, "shell.overlay", "dsh-workspaces.pop", PopOverlay, 60),
-        ];
+        );
         return function () {
           for (let i = 0; i < disposers.length; i++) {
             try {
@@ -971,12 +1332,17 @@ window.__ModuleLoader__.load({
               /* 卸载期忽略 */
             }
           }
+          translate = null;
         };
       },
       __testViews: {
         chipState,
         rootRows,
+        displayPath,
         positionPop,
+        t,
+        DICT,
+        serverError,
         ChipView,
         RootRowView,
         PopView,

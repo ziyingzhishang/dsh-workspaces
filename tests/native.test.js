@@ -222,7 +222,7 @@ test("[4] 端到端：YAML 只声明 ai，原生的 default-workspace 会话也�
       assert.equal(status.universe.length, 2);
       assert.ok(status.universe.some((item) => item.id === "ai-unified" && item.origin === "native+yaml"));
       const text = renderStatus(status).map((block) => block.text).join("\n");
-      assert.match(text, /dsh-workspaces v0\.7\.0/);
+      assert.match(text, /dsh-workspaces v0\.8\.0/);
       assert.match(text, /工作区来源: 原生 WorkspaceRegistry 2 个/);
 
       // 自动授予：v0.7 前这个会话 workspaceId=null → autoGrant 直接返回、一根都不授

@@ -56,7 +56,6 @@ test("主插件 apply：注册 ws_status 工具 + 11 条路由 + agent/created �
     "/api/dsh-workspaces/path",
     "/api/dsh-workspaces/grant",
     "/api/dsh-workspaces/add",
-    "/api/dsh-workspaces/add-temp",
     "/api/dsh-workspaces/revoke",
     "/api/dsh-workspaces/setmode",
     "/api/dsh-workspaces/remove",
@@ -65,7 +64,7 @@ test("主插件 apply：注册 ws_status 工具 + 11 条路由 + agent/created �
   ]);
   assert.ok(ctx.registered.routes.every((r) => r.requestBody === "buffered"), "路由必须声明 requestBody");
   assert.deepEqual(ctx.registered.routes.map((r) => r.methods), [
-    ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"],
+    ["GET", "HEAD"], ["GET", "HEAD"], ["GET", "HEAD"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"], ["POST"],
   ]);
   assert.deepEqual(ctx.registered.events.map((e) => e.event), ["agent/created", "tools/pre-execute"]);
   assert.equal(ctx.registered.tools.some((t) => t.name === "ws_probe"), false, "闸门关时探针不装配");
@@ -97,7 +96,7 @@ test("主插件 ws_status 别名：注册表缺失时仍返回结构化结果，
   assert.ok(Array.isArray(value.grants));
   assert.ok(value.active !== undefined, "必须带 active 块（抽屉数据源）");
   const blocks = tool.output.render({}, value);
-  assert.match(blocks[0].text, /dsh-workspaces v0\.7\.0/);
+  assert.match(blocks[0].text, /dsh-workspaces v0\.8\.0/);
 });
 
 test("主插件 ws_workspace：action=grant 在有 sandboxPolicy 时逐个授予 rw 根", async () => {
@@ -218,7 +217,8 @@ test("沙箱服务缺失时 grant 报明确错误，而不是抛异常", () => {
   const services = collectServices(fakeCtx()); // 全 undefined
   const value = runProbe("grant", { path: "/tmp" }, { services, exec: { session: { header: { id: "s1" } } } });
   assert.equal(value.ok, false);
-  assert.match(value.error, /sandboxPolicy/);
+  // v0.8.0：宿主侧错误改为「码 + 原始 detail」，探针把码顶到 error 位。
+  assert.equal(value.code ?? value.data?.code ?? value.error, "no-policy");
 });
 
 test("inspectServices：只报告存在的服务，方法名来自原型链", () => {

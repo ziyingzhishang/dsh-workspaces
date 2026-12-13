@@ -14,18 +14,18 @@ test("expandHome：~ / ~/x 展开，其余原样，非字符串返回空串", ()
   assert.equal(expandHome(undefined, "/Users/x"), "");
 });
 
-test("denyReason：拒绝根目录、家目录本身、家目录上级、系统目录", () => {
+test("denyReason：拒绝根目录、家目录本身、家目录上级、系统目录（v0.8.0 返回错误码）", () => {
   const home = "/Users/x";
-  assert.match(denyReason("/", home), /根目录/);
-  assert.match(denyReason(home, home), /家目录/);
-  assert.match(denyReason("/Users", home), /上级/);
-  assert.match(denyReason("/System/Library", home), /系统目录/);
-  assert.match(denyReason("/usr/local/lib", home), /系统目录/);
+  assert.equal(denyReason("/", home), "deny-root");
+  assert.equal(denyReason(home, home), "deny-home");
+  assert.equal(denyReason("/Users", home), "deny-ancestor");
+  assert.equal(denyReason("/System/Library", home), "deny-system");
+  assert.equal(denyReason("/usr/local/lib", home), "deny-system");
   assert.equal(denyReason("/tmp/ok", home), null);
   assert.equal(denyReason("/Users/x/项目", home), null);
 });
 
-test("guardAddPath：拒绝相对路径 / 空值 / 不存在 / 文件 / 符号链接", () => {
+test("guardAddPath：拒绝相对路径 / 空值 / 不存在 / 文件 / 符号链接（返回错误码）", () => {
   const base = mkdtempSync(join(tmpdir(), "dsws-safety-"));
   const dir = join(base, "proj");
   mkdirSync(dir);
@@ -34,11 +34,11 @@ test("guardAddPath：拒绝相对路径 / 空值 / 不存在 / 文件 / 符号�
   const link = join(base, "link");
   symlinkSync(dir, link);
 
-  assert.equal(guardAddPath("", "/Users/x").ok, false);
-  assert.match(guardAddPath("relative/dir", "/Users/x").error, /绝对路径/);
-  assert.match(guardAddPath(join(base, "nope"), "/Users/x").error, /不存在/);
-  assert.match(guardAddPath(file, "/Users/x").error, /不是目录/);
-  assert.match(guardAddPath(link, "/Users/x").error, /符号链接/);
+  assert.deepEqual(guardAddPath("", "/Users/x"), { ok: false, code: "empty-path", error: null });
+  assert.equal(guardAddPath("relative/dir", "/Users/x").code, "not-absolute");
+  assert.equal(guardAddPath(join(base, "nope"), "/Users/x").code, "missing-dir");
+  assert.equal(guardAddPath(file, "/Users/x").code, "not-dir");
+  assert.equal(guardAddPath(link, "/Users/x").code, "symlink");
 
   const okResult = guardAddPath(dir, "/Users/x");
   assert.deepEqual(okResult, { ok: true, path: dir });
@@ -51,7 +51,7 @@ test("guardAddPath：~ 展开后接受家目录内的真实目录（用 home 参
   const sub = join(fakeHome, "工作区");
   mkdirSync(sub);
   assert.deepEqual(guardAddPath("~/工作区", fakeHome), { ok: true, path: sub });
-  assert.match(guardAddPath("~", fakeHome).error, /家目录/);
+  assert.equal(guardAddPath("~", fakeHome).code, "deny-home");
   // 真机的 homedir 不应被本用例写入
   assert.ok(homedir().length > 0);
 });

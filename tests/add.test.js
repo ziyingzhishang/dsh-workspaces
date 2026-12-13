@@ -115,22 +115,24 @@ test("/add：合法目录 → 真实授予 + 进覆盖层（active.roots 新增�
   );
 });
 
-test("/add：非法路径一律 400 且不产生授予", async () => {
+test("/add：非法路径一律 400（错误码化）且不产生授予", async () => {
   const { base, record, post, registryFile, manualFile } = fixture();
   await withEnv(
     { DSH_WORKSPACES_REGISTRY: registryFile, DSH_WORKSPACES_MANUAL: manualFile, DSH_WORKSPACES_PROBE: "0", DSH_WORKSPACES_GATE: "/nonexistent/x.on" },
     async () => {
       const before = record.length;
+      // v0.8.0：宿主侧只回错误码（error 里是原始 detail，多为 null），用户文案由客户端本地化。
       const cases = [
-        ["relative/dir", /绝对路径/],
-        [join(base, "nope"), /不存在/],
-        ["/usr", /系统目录/],
-        ["", /请输入/],
+        ["relative/dir", "not-absolute"],
+        [join(base, "nope"), "missing-dir"],
+        ["/usr", "deny-system"],
+        ["", "empty-path"],
       ];
-      for (const [input, pattern] of cases) {
+      for (const [input, code] of cases) {
         const res = await post("add", { path: input });
         assert.equal(res.status, 400, `${input} 应被拒绝`);
-        assert.match(res.body.error ?? "", pattern, `${input} 的拒绝原因`);
+        assert.equal(res.body.code, code, `${input} 的错误码`);
+        assert.equal(res.body.ok, false);
       }
       assert.equal(record.length, before, "被拒绝的路径不得调用 registerWritableRoot");
     },
