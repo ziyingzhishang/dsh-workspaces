@@ -167,7 +167,7 @@ flowchart TD
   A[宿主 WorkspaceRegistry<br/>原生工作区 · sessionIds] --> D[工作区宇宙<br/>按 realpath 主根合并]
   B[workspaces.yaml<br/>声明根与 rw/ro] --> D
   C[manual-roots.yaml<br/>会话内新增根 · 模式覆写] --> D
-  D --> E[按会话解析<br/>id 命中 → realpath 主根 → id==目录名]
+  D --> E[按会话解析<br/>id 命中 → realpath 主根 → 目录名比对]
   E --> F[sandboxPolicy.registerWritableRoot<br/>逐根授予 · 工作区级扇出]
   F --> G[胶囊 / 抽屉 · ws_workspace 工具<br/>systemPrompt.context 边界清单]
   H[tools/pre-execute<br/>越界写] --> I[原生 approval.request 审批卡]
