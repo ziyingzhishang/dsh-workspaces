@@ -4,6 +4,14 @@
 
 Versioning follows `0.x` semantics: `0.8.x` is visible fixes and polish, `0.x.0` adds capability. Every entry states the **root cause**, not just what changed — this log doubles as a decision record.
 
+## v0.8.4
+
+**Packaging: the plugin is now installable from npm as `@ziyingzhishang/dsh-workspaces`.** It could not be published under its development name `@local/dsh-workspaces`: `@local` is a placeholder scope for local links, not an npm scope this account owns, so `npm publish` would be rejected. The name is now the published identity, which also makes `cordis.patch.yml` — the bundle patch that inserts the plugin row — name the same package users install.
+
+- **Added**: `publishConfig.access = "public"` (scoped packages default to restricted), `engines.node >= 20` to match the documented prerequisite, and `prepublishOnly = npm run check && npm test` so a broken tree cannot reach the registry.
+- **Changed**: README/CHANGELOG install instructions now lead with `pnpm add @ziyingzhishang/dsh-workspaces`; the previous "link a clone into the profile" flow survives as a *From source* section for development, since the GUI serves `client.js` straight from the working copy in that mode.
+- **Unchanged**: the shipped tarball is the plugin itself only (`index.js`, `client.js`, `probe/index.js`, `lib/*.js`, `cordis.patch.yml`). Tests, screenshot tooling and the `docs/` review notes stay in the repository — the docs are Chinese-only by decision, with the README and this log in English as the entry point.
+
 ## v0.8.3
 
 **Fix: in dark themes the "Add folder" button was a blank white pill.** The drawer's primary button paired `--dsw-alias-button-primary-fill` with `--dsw-alias-label-on-color`, assuming the classic "colored fill + white label" pairing. The host's dark themes invert that: the primary fill resolves to a **near-white** surface (`#f9fafb` in the bluish dark theme, `#fffbf3` in the warm one) while `label-on-color` stays `#ffffff` — white text on a white pill, i.e. the label was simply invisible. Confirmed against the real GUI: sampled pixels inside the pill are all near-white, with no glyph pixels at all.

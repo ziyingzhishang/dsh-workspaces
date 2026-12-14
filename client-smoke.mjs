@@ -116,7 +116,7 @@ function pop(over = {}) {
 
 /* ====================== [1] 模块形状 + 槽位 + CSS 卫生 ====================== */
 {
-  const shapeOk = clientCaptured?.id === "@local/dsh-workspaces";
+  const shapeOk = clientCaptured?.id === "@ziyingzhishang/dsh-workspaces";
   const injectOk =
     Array.isArray(clientExports.inject) &&
     ["slots", "uiWorkspace", "remoteAccess"].every((n) => clientExports.inject.includes(n));

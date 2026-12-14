@@ -9,8 +9,9 @@
 
 *One session, many writable roots — a multi-root workspace plugin for DeepSeek Harness.*
 
-[![version](https://img.shields.io/badge/version-0.8.2-blue.svg)](CHANGELOG.zh-CN.md)
-[![tests](https://img.shields.io/badge/tests-125%20passing-brightgreen.svg)](tests)
+[![version](https://img.shields.io/badge/version-0.8.4-blue.svg)](CHANGELOG.zh-CN.md)
+[![npm](https://img.shields.io/badge/npm-%40ziyingzhishang%2Fdsh--workspaces-cb3837.svg)](https://www.npmjs.com/package/@ziyingzhishang/dsh-workspaces)
+[![tests](https://img.shields.io/badge/tests-132%20passing-brightgreen.svg)](tests)
 [![platform](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows-6a737d.svg)](#已知限制诚实清单)
 [![license](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
@@ -64,22 +65,17 @@ DSH 的沙箱按**会话**授予可写根（`ctx.sandboxPolicy.registerWritableR
 
 前置：一个可用的 DSH（DeepSeek Harness）本机 profile，Node ≥ 20（开发环境 Node 24）。
 
-```bash
-git clone https://github.com/ziyingzhishang/dsh-workspaces.git
-cd dsh-workspaces
-```
-
-**1）挂进本机 profile**（与其它 `@local/*` 插件同样的注册方式）：
+**1）从 npm 装进本机 profile**：
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm add "link:/absolute/path/to/dsh-workspaces"
+pnpm add @ziyingzhishang/dsh-workspaces
 ```
 
 **2）加入 bundle 列表** —— 编辑 profile 的 `package.json`：
 
 ```json
-"dsh": { "profile": { "bundles": [ "...", "@local/dsh-workspaces" ] } }
+"dsh": { "profile": { "bundles": [ "...", "@ziyingzhishang/dsh-workspaces" ] } }
 ```
 
 **3）安装依赖并重启 DSH**：
@@ -90,7 +86,17 @@ pnpm install
 
 重启后，会话标题栏右侧应出现工作区胶囊；会话里应能用 `ws_workspace` 工具。打开抽屉即可添加目录。
 
-> ⚠️ 第 2–3 步与本机其它插件走的是同一条路径，但**尚未在本仓库内做端到端验证**；`cordis.patch.yml` 的 bundle patch 会在组装时插入插件行。若胶囊没出现，先看 `ws_workspace({ action: "status" })` 的返回。
+### 从源码安装（开发用）
+
+```bash
+git clone https://github.com/ziyingzhishang/dsh-workspaces.git
+cd ~/.dsh/profiles/desktop
+pnpm add "link:/absolute/path/to/dsh-workspaces"
+```
+
+同样改 bundle 列表后重启。源码模式下 `client.js` 直接从工作副本加载，改完重启即生效。
+
+> 发布到 npm 的 tarball 只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`）；测试、工具脚本与 `docs/` 下的检讨文档留在仓库。`prepublishOnly` 会在每次发布前跑 `npm run check && npm test`。
 
 **（可选）P0 权限边界探针**，用来体检宿主接缝：
 

@@ -4,6 +4,14 @@
 
 版本号遵循 `0.x` 语义：`0.8.x` 为界面上可见的修复与打磨，`0.x.0` 为能力新增。每条都写明**根因**而不只是改了什么——这份日志同时是决策记录。
 
+## v0.8.4
+
+**打包：插件现在可以从 npm 装，包名 `@ziyingzhishang/dsh-workspaces`。** 它无法沿用开发名 `@local/dsh-workspaces` 发布：`@local` 只是本地链接用的占位作用域，不是本账号在 npm 上拥有的 scope，`npm publish` 会被直接拒绝。改名后，「发布身份」与「`cordis.patch.yml` 里插入插件行时用的包名」是同一个，用户装的就是文档里写的。
+
+- **新增**：`publishConfig.access = "public"`（scoped 包默认是私有），`engines.node >= 20` 与文档里的前置保持一致，`prepublishOnly = npm run check && npm test` —— 语法检查或测试不过，就发不到 registry。
+- **变更**：README 与更新日志的安装说明改为 `pnpm add @ziyingzhishang/dsh-workspaces`；原来「把 clone 链接进 profile」的流程保留为 *从源码安装* 一节，开发时用它更顺手（该模式下 GUI 直接从工作副本加载 `client.js`）。
+- **不变**：发布包只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`）。测试、截图工具与 `docs/` 下的检讨文档留在仓库里——文档维持中文是明确决定，英文只作为入口（README 与这份日志的双语版）。
+
 ## v0.8.3
 
 **修：暗色主题下「添加目录」按钮是一枚空白白胶囊。** 抽屉的主按钮把 `--dsw-alias-button-primary-fill` 和 `--dsw-alias-label-on-color` 配在一起，前提是「彩色填充 + 白字」。而宿主的暗色主题把这个关系反了过来：primary 填充解析成**近白底**（蓝调暗色是 `#f9fafb`，暖调暗色是 `#fffbf3`），`label-on-color` 仍是 `#ffffff` —— 白底白字，文案直接不可见。在真机截图上按像素取证：胶囊内部全为近白，没有任何字形像素。

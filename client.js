@@ -13,7 +13,7 @@
  *   3) 所有颜色走 DSH alias token 且必带回退值（smoke 断言 token 卫生）。
  */
 window.__ModuleLoader__.load({
-  id: "@local/dsh-workspaces",
+  id: "@ziyingzhishang/dsh-workspaces",
   factory: (require) => {
     const React = require("react");
     const { useState, useEffect, useRef, useCallback } = React;

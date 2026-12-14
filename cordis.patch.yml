@@ -3,4 +3,4 @@
 # 探针闸门：DSH_WORKSPACES_PROBE=1 或 ~/.dsh/workspaces/probe.on；未开启时零副作用。
 - insert:
     - id: dsh-workspaces
-      name: '@local/dsh-workspaces'
+      name: '@ziyingzhishang/dsh-workspaces'

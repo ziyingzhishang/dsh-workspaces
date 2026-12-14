@@ -7,8 +7,9 @@
 **One session, many writable roots.**<br>
 Multi-root workspaces for DeepSeek Harness: grant directories to the current session on demand, revoke them whenever you want, and manage them across sessions.
 
-[![version](https://img.shields.io/badge/version-0.8.2-blue.svg)](CHANGELOG.md)
-[![tests](https://img.shields.io/badge/tests-125%20passing-brightgreen.svg)](tests)
+[![version](https://img.shields.io/badge/version-0.8.4-blue.svg)](CHANGELOG.md)
+[![npm](https://img.shields.io/badge/npm-%40ziyingzhishang%2Fdsh--workspaces-cb3837.svg)](https://www.npmjs.com/package/@ziyingzhishang/dsh-workspaces)
+[![tests](https://img.shields.io/badge/tests-132%20passing-brightgreen.svg)](tests)
 [![platform](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows-6a737d.svg)](#known-limitations-honest-list)
 [![license](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
@@ -62,22 +63,17 @@ The middle path — **declarative workspaces + on-demand per-session grants + vi
 
 Prerequisites: a working local DSH (DeepSeek Harness) profile, Node ≥ 20 (developed on Node 24).
 
-```bash
-git clone https://github.com/ziyingzhishang/dsh-workspaces.git
-cd dsh-workspaces
-```
-
-**1) Link it into the local profile** (the same way other `@local/*` plugins are registered):
+**1) Install the plugin into your local profile** (from npm):
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm add "link:/absolute/path/to/dsh-workspaces"
+pnpm add @ziyingzhishang/dsh-workspaces
 ```
 
 **2) Add it to the bundle list** — edit the profile's `package.json`:
 
 ```json
-"dsh": { "profile": { "bundles": [ "...", "@local/dsh-workspaces" ] } }
+"dsh": { "profile": { "bundles": [ "...", "@ziyingzhishang/dsh-workspaces" ] } }
 ```
 
 **3) Install dependencies and restart DSH**:
@@ -86,9 +82,19 @@ pnpm add "link:/absolute/path/to/dsh-workspaces"
 pnpm install
 ```
 
-After the restart, a workspace capsule should appear on the right of the session title bar and the `ws_workspace` tool should be available. Open the drawer to add a directory.
+After the restart a workspace capsule should appear on the right of the session title bar, and the `ws_workspace` tool should be available. Open the drawer to add a directory.
 
-> ⚠️ Steps 2–3 use the same path as the other local plugins, but are **not yet verified end-to-end inside this repository**; `cordis.patch.yml` inserts the plugin row at assembly time. If the capsule doesn't appear, check what `ws_workspace({ action: "status" })` returns first.
+### From source (for development)
+
+```bash
+git clone https://github.com/ziyingzhishang/dsh-workspaces.git
+cd ~/.dsh/profiles/desktop
+pnpm add "link:/absolute/path/to/dsh-workspaces"
+```
+
+Then the same bundle-list edit and restart. In source mode `client.js` is served straight from your working copy, so an edit plus a restart is all it takes.
+
+> The published tarball is kept to the plugin itself (`index.js`, `client.js`, `probe/index.js`, `lib/*.js`, `cordis.patch.yml`); tests, tooling and the `docs/` review notes stay in the repo. `prepublishOnly` runs `npm run check && npm test` before every publish.
 
 **(Optional) P0 permission-boundary probe**, for checking the host seams:
 

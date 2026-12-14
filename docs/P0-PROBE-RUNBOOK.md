@@ -7,7 +7,7 @@
 
 ## 0. 前置
 
-- [ ] DSH 已重启，且 profile 的 bundle 列表含 `@local/dsh-workspaces`（见 README 安装一节）
+- [ ] DSH 已重启，且 profile 的 bundle 列表含 `@ziyingzhishang/dsh-workspaces`（见 README 安装一节）
 - [ ] 准备一个**一次性**验证目录：`mkdir -p /tmp/dsw-p0 && echo hi > /tmp/dsw-p0/a.txt`
 - [ ] 该目录**不在**当前会话工作区内（这是探针的关键：验证「跨出 workspace 的根授予」）
 - [ ] 记下当前会话工作区：`pwd` → 记为 `WS0`

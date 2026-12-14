@@ -1,8 +1,10 @@
 {
-  "name": "@local/dsh-workspaces",
-  "version": "0.8.3",
-  "private": true,
+  "name": "@ziyingzhishang/dsh-workspaces",
+  "version": "0.8.4",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Multi-root workspaces for DeepSeek Harness: grant writable roots to a session on demand, revoke them any time, with a header capsule + drawer, workspace-level fan-out, and out-of-boundary writes routed through the host's native approval card.",
   "exports": {
     ".": "./index.js",
@@ -27,7 +29,11 @@
     "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\"",
     "test:client": "node client-smoke.mjs",
     "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js && node --check lib/gate.js",
-    "shots": "node tools/render-shots.mjs && bash tools/render-shots.sh"
+    "shots": "node tools/render-shots.mjs && bash tools/render-shots.sh",
+    "prepublishOnly": "npm run check && npm test"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dsh": {
     "bundle": {

@@ -1,4 +1,4 @@
-// P0 探针插件入口（独立可卸）：@local/dsh-workspaces-probe。
+// P0 探针插件入口（独立可卸）：@ziyingzhishang/dsh-workspaces/probe。
 //
 // 加载契约（Loader 插件）：export function apply(ctx, config) + export const inject。
 // 未声明的服务直接 ctx.<service> 会 application:failed（"cannot get property X without inject"），
