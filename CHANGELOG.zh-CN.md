@@ -10,7 +10,7 @@
 
 - **新增**：`publishConfig.access = "public"`（scoped 包默认是私有），`engines.node >= 20` 与文档里的前置保持一致，`prepublishOnly = npm run check && npm test` —— 语法检查或测试不过，就发不到 registry。
 - **变更**：README 与更新日志的安装说明改为 `pnpm add @ziyingzhishang/dsh-workspaces`；原来「把 clone 链接进 profile」的流程保留为 *从源码安装* 一节，开发时用它更顺手（该模式下 GUI 直接从工作副本加载 `client.js`）。
-- **不变**：发布包只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`）。测试、截图工具与 `docs/` 下的检讨文档留在仓库里——文档维持中文是明确决定，英文只作为入口（README 与这份日志的双语版）。
+- **不变**：发布包只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`，外加两份 CHANGELOG）。测试、截图工具与 `docs/` 下的检讨文档留在仓库里——文档维持中文是明确决定，英文只作为入口（README 与这份日志的双语版）。
 
 ## v0.8.3
 

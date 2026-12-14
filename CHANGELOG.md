@@ -10,7 +10,7 @@ Versioning follows `0.x` semantics: `0.8.x` is visible fixes and polish, `0.x.0`
 
 - **Added**: `publishConfig.access = "public"` (scoped packages default to restricted), `engines.node >= 20` to match the documented prerequisite, and `prepublishOnly = npm run check && npm test` so a broken tree cannot reach the registry.
 - **Changed**: README/CHANGELOG install instructions now lead with `pnpm add @ziyingzhishang/dsh-workspaces`; the previous "link a clone into the profile" flow survives as a *From source* section for development, since the GUI serves `client.js` straight from the working copy in that mode.
-- **Unchanged**: the shipped tarball is the plugin itself only (`index.js`, `client.js`, `probe/index.js`, `lib/*.js`, `cordis.patch.yml`). Tests, screenshot tooling and the `docs/` review notes stay in the repository — the docs are Chinese-only by decision, with the README and this log in English as the entry point.
+- **Unchanged**: the shipped tarball is the plugin itself only (`index.js`, `client.js`, `probe/index.js`, `lib/*.js`, `cordis.patch.yml`, plus the two CHANGELOG files). Tests, screenshot tooling and the `docs/` review notes stay in the repository — the docs are Chinese-only by decision, with the README and this log in English as the entry point.
 
 ## v0.8.3
 

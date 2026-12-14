@@ -22,6 +22,8 @@
     "index.js",
     "client.js",
     "probe/index.js",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "cordis.patch.yml",
     "lib/*.js"
   ],
