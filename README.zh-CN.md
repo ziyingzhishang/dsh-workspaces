@@ -217,9 +217,9 @@ flowchart TD
 ## 开发
 
 ```bash
-npm test            # node --test "tests/*.test.js" —— 125 项，零外部依赖
+npm test            # node --test "tests/*.test.js" —— 132 项，零外部依赖
 npm run test:client # client 半区冒烟（假 React，9 组断言）
-npm run check       # node --check 各入口
+npm run check       # node --check 各入口 + 文档门禁
 npm run shots       # 重生成 README 截图：真实组件渲染静态页 → 无头 Chromium 出图（2x）
 ```
 
@@ -236,11 +236,11 @@ lib/safety.js       路径安全与可授予判定   lib/routes.js    10 条 HTT
 lib/settings.js     设置文件原子写        lib/cold.js      冷会话解析索引
 lib/probe.js        探针实现              lib/gate.js      探针闸门
 tools/              README 截图生成（真实组件渲染 + headless 截图）
-tests/              19 个 node:test 文件，125 项
-docs/               DESIGN · P0-RESULTS · P1-CONTRACT · 两轮 UI 检讨 · 授权模型检讨
+tests/              20 个 node:test 文件，132 项
+docs/               DESIGN · P0-RESULTS · P1-CONTRACT · 两轮 UI 检讨（第二轮/第三轮）· 授权模型检讨 · v0.8.4 真机验证
 ```
 
-文档：[设计接缝与决策](docs/DESIGN.md) · [P0 实测结论](docs/P0-RESULTS.md) · [Host↔Client 契约](docs/P1-CONTRACT.md) · [探针 Runbook](docs/P0-PROBE-RUNBOOK.md) · [授权模型检讨](docs/授权模型检讨_20261211.md) · [v0.8.4 真机验证](docs/真机验证_v0.8.4_20261214.md) · [更新日志](CHANGELOG.zh-CN.md) · [English](README.md)
+文档：[设计接缝与决策](docs/DESIGN.md) · [P0 实测结论](docs/P0-RESULTS.md) · [Host↔Client 契约](docs/P1-CONTRACT.md) · [探针 Runbook](docs/P0-PROBE-RUNBOOK.md) · [UI 检讨·第二轮](docs/dsh-workspaces-UI检讨_第二轮_20261211.md) · [UI 检讨·第三轮（字号阶梯）](docs/dsh-workspaces-UI检讨_第三轮_字号.md) · [授权模型检讨](docs/授权模型检讨_20261211.md) · [v0.8.4 真机验证](docs/真机验证_v0.8.4_20261214.md) · [更新日志](CHANGELOG.zh-CN.md) · [English](README.md)
 
 > `docs/` 下的设计与实测文档目前只有中文（面向实现者）；README 与更新日志为英文 + 简体中文双语。
 

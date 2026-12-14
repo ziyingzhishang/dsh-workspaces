@@ -30,9 +30,10 @@
   "scripts": {
     "test": "DSH_WORKSPACES_GATE=/nonexistent/probe.on DSH_WORKSPACES_PROBE=0 node --test \"tests/*.test.js\"",
     "test:client": "node client-smoke.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js && node --check lib/gate.js",
+    "check": "node --check index.js && node --check client.js && node --check lib/cold.js && node --check lib/routes.js && node --check lib/active.js && node --check lib/safety.js && node --check lib/gate.js && node tools/check-docs.mjs",
     "shots": "node tools/render-shots.mjs && bash tools/render-shots.sh",
-    "prepublishOnly": "npm run check && npm test"
+    "prepublishOnly": "npm run check && npm test",
+    "check:docs": "node tools/check-docs.mjs"
   },
   "engines": {
     "node": ">=20"

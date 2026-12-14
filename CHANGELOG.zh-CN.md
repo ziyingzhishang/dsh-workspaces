@@ -12,6 +12,7 @@
 - **变更**：README 与更新日志的安装说明改为 `pnpm add @ziyingzhishang/dsh-workspaces`；原来「把 clone 链接进 profile」的流程保留为 *从源码安装* 一节，开发时用它更顺手（该模式下 GUI 直接从工作副本加载 `client.js`）。
 - **不变**：发布包只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`，外加两份 CHANGELOG）。测试、截图工具与 `docs/` 下的检讨文档留在仓库里——文档维持中文是明确决定，英文只作为入口（README 与这份日志的双语版）。
 - **真机验证**：从 npm 装进 `~/.dsh/profiles/desktop` 后，插件在宿主里显示为运行中（enabled），胶囊显示「1 个可写」，抽屉三区块正常展开；在 设置 → 通用设置 → 语言 之间切换 中文 ↔ English，抽屉文案与胶囊的可访问标签即时跟随，无需重启。**没验到的部分**（待授权/空态、插件卡片缺 description 行——属宿主 registry 元数据缓存，非插件问题）写进了[真机验证记录](docs/真机验证_v0.8.4_20261214.md)，不含糊过去。
+- **文档门禁**：`npm run check` 现在会跑 `tools/check-docs.mjs`（也可单跑 `npm run check:docs`），过时的 README 再也不可能跟着版本一起发出去。它不信文字、直接**实测**测试数（badge、正文「N 项」、目录树 block 三处都对齐），校验所有相对链接/图片可解析、双语互链闭环、英文文件里不许混中文、每份 `docs/` 笔记必须在两个 README 里被列出，并让 `package.json`／最新 git tag／CHANGELOG 首条版本号三方一致。它当场抓到了真实漂移：两个 README 都还写着 *125 项 / 19 个文件*（实际 132 / 20），且第二轮、第三轮 UI 检讨都没被链接。加 `--remote` 还会对每个链接路径在 `raw.githubusercontent.com` 上做 HEAD 实测。
 
 ## v0.8.3
 
