@@ -65,6 +65,21 @@ DSH 的沙箱按**会话**授予可写根（`ctx.sandboxPolicy.registerWritableR
 
 前置：一个可用的 DSH（DeepSeek Harness）本机 profile，Node ≥ 20（开发环境 Node 24）。
 
+两条路：在应用内的插件页装（不用终端），或走下面的命令行。
+
+### 在应用内安装（不用终端）
+
+桌面版自带插件管理器，装包与登记 profile 条目（bundle 已在清单里声明 `dsh.bundle.patch`）都由它完成，不必手改清单。
+
+1. 侧边栏打开「插件」。
+2. 点「添加插件」，在「包名或地址」里填 `@ziyingzhishang/dsh-workspaces` —— 同一个输入框也接受 GitHub 地址（`https://github.com/ziyingzhishang/dsh-workspaces`）或本地目录路径。
+3. 「安装源」保持默认即可；只有当该源取不到这个包时才需要切换（可选 默认安装源 / npm 官方源 / 中国大陆镜像源 / 自定义地址）。
+4. 点「安装」。出现「已安装，请重启 DSH 加载它」后，点「立即启用」，再重启 DSH。
+
+后续升级：在插件页卸载，再装新版本 —— 第三方插件不提供自动更新。
+
+### 从命令行安装
+
 **1）从 npm 装进本机 profile**：
 
 ```bash
@@ -212,7 +227,7 @@ flowchart TD
 - **「移除」不清理磁盘**：只删登记，不删目录。
 - **审批根收回是进程内有效**：撤的是本次进程的 `sandboxPolicy` 登记（本就不持久化），重启后无需额外处理。
 - **客户端 UI 未经全链路真机回归**：`npm run test:client` 是假 React 的结构冒烟（槽位/token/文案/定位），真实 GUI 点击流仍建议人过一遍。
-- **安装路径未端到端验证**：见「快速开始」注记。
+- **应用内安装只验证到「装前检查」**：「添加插件」弹窗能从两个 registry 解析到 `@ziyingzhishang/dsh-workspaces`，在本机回答的是「该插件已安装」；干净 profile 上的首次安装尚未复现。命令行路径是端到端跑通过的那条。
 
 ## 开发
 

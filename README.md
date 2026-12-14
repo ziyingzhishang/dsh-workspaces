@@ -63,6 +63,21 @@ The middle path — **declarative workspaces + on-demand per-session grants + vi
 
 Prerequisites: a working local DSH (DeepSeek Harness) profile, Node ≥ 20 (developed on Node 24).
 
+There are two ways in: the app's plugin page (no terminal), or the command line below it.
+
+### In the app (no terminal)
+
+The desktop app ships a plugin manager that installs the package and registers its profile entry for you (a bundle that declares `dsh.bundle.patch` needs no extra manifest edit).
+
+1. Open **Plugins** in the sidebar.
+2. Click **Add plugin** and paste `@ziyingzhishang/dsh-workspaces` into **Package name or address** — the same field also accepts a GitHub address (`https://github.com/ziyingzhishang/dsh-workspaces`) or a local directory path.
+3. Leave **Install source** on its default unless the package is unreachable from it (the picker offers *default*, *npm official*, *China mirror*, and *custom URL*).
+4. Click **Install**. When it reports *Installed; restart DSH to load it*, click **Enable now**, then restart DSH.
+
+Upgrading later: uninstall on the Plugins page, then install the new version — community plugins are not auto-updated.
+
+### From the command line
+
 **1) Install the plugin into your local profile** (from npm):
 
 ```bash
@@ -210,7 +225,7 @@ A workspace's roots = declared roots ∪ overlay roots ∪ **the host's live bou
 - **"Remove" does not touch the disk**: it deletes the registration, not the directory.
 - **Withdrawing an approval root is process-local**: it removes this process's `sandboxPolicy` registration (which was never persisted anyway), so nothing to clean up after a restart.
 - **The client UI has not had a full real-GUI regression**: `npm run test:client` is a structural smoke test with a fake React (slots/tokens/copy/positioning); a human pass over the real click-flow is still recommended.
-- **The install path is not verified end-to-end**: see the note under Quick start.
+- **The GUI install path is verified up to the pre-install check only**: the *Add plugin* dialog resolves `@ziyingzhishang/dsh-workspaces` from both registries and answers *already installed* on this machine; a fresh install on a clean profile has not been replayed. The command-line path is the one exercised end to end.
 
 ## Development
 
