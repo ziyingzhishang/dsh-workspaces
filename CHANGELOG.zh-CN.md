@@ -11,6 +11,7 @@
 - **新增**：`publishConfig.access = "public"`（scoped 包默认是私有），`engines.node >= 20` 与文档里的前置保持一致，`prepublishOnly = npm run check && npm test` —— 语法检查或测试不过，就发不到 registry。
 - **变更**：README 与更新日志的安装说明改为 `pnpm add @ziyingzhishang/dsh-workspaces`；原来「把 clone 链接进 profile」的流程保留为 *从源码安装* 一节，开发时用它更顺手（该模式下 GUI 直接从工作副本加载 `client.js`）。
 - **不变**：发布包只含插件本体（`index.js`、`client.js`、`probe/index.js`、`lib/*.js`、`cordis.patch.yml`，外加两份 CHANGELOG）。测试、截图工具与 `docs/` 下的检讨文档留在仓库里——文档维持中文是明确决定，英文只作为入口（README 与这份日志的双语版）。
+- **真机验证**：从 npm 装进 `~/.dsh/profiles/desktop` 后，插件在宿主里显示为运行中（enabled），胶囊显示「1 个可写」，抽屉三区块正常展开；在 设置 → 通用设置 → 语言 之间切换 中文 ↔ English，抽屉文案与胶囊的可访问标签即时跟随，无需重启。**没验到的部分**（待授权/空态、插件卡片缺 description 行——属宿主 registry 元数据缓存，非插件问题）写进了[真机验证记录](docs/真机验证_v0.8.4_20261214.md)，不含糊过去。
 
 ## v0.8.3
 

@@ -11,6 +11,7 @@ Versioning follows `0.x` semantics: `0.8.x` is visible fixes and polish, `0.x.0`
 - **Added**: `publishConfig.access = "public"` (scoped packages default to restricted), `engines.node >= 20` to match the documented prerequisite, and `prepublishOnly = npm run check && npm test` so a broken tree cannot reach the registry.
 - **Changed**: README/CHANGELOG install instructions now lead with `pnpm add @ziyingzhishang/dsh-workspaces`; the previous "link a clone into the profile" flow survives as a *From source* section for development, since the GUI serves `client.js` straight from the working copy in that mode.
 - **Unchanged**: the shipped tarball is the plugin itself only (`index.js`, `client.js`, `probe/index.js`, `lib/*.js`, `cordis.patch.yml`, plus the two CHANGELOG files). Tests, screenshot tooling and the `docs/` review notes stay in the repository — the docs are Chinese-only by decision, with the README and this log in English as the entry point.
+- **Verified on a real machine**: installed from npm into `~/.dsh/profiles/desktop`, the plugin loads as running (enabled), the capsule shows "1 writable", the drawer opens with all three sections, and switching the host language 中文 ↔ English flips the drawer copy and the capsule's accessible label live, with no restart. What was *not* covered — the needs-access / no-folders states, and the missing description row on the plugin card (host-side registry-metadata cache, not a plugin issue) — is written down in [the verification note](docs/真机验证_v0.8.4_20261214.md) rather than glossed over.
 
 ## v0.8.3
 

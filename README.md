@@ -235,10 +235,10 @@ lib/settings.js     settings file atomic write        lib/cold.js      cold-sess
 lib/probe.js        probe implementation              lib/gate.js      probe gate
 tools/              README screenshot generation (real components + headless capture)
 tests/              19 node:test files, 125 cases
-docs/               DESIGN · P0-RESULTS · P1-CONTRACT · two rounds of UI review · authorization-model review (Chinese)
+docs/               DESIGN · P0-RESULTS · P1-CONTRACT · two rounds of UI review · authorization-model review · v0.8.4 real-machine verification (Chinese)
 ```
 
-Docs: [design seams and decisions](docs/DESIGN.md) · [P0 measurement results](docs/P0-RESULTS.md) · [Host↔Client contract](docs/P1-CONTRACT.md) · [probe runbook](docs/P0-PROBE-RUNBOOK.md) · [authorization-model review](docs/授权模型检讨_20261211.md) · [changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md)
+Docs: [design seams and decisions](docs/DESIGN.md) · [P0 measurement results](docs/P0-RESULTS.md) · [Host↔Client contract](docs/P1-CONTRACT.md) · [probe runbook](docs/P0-PROBE-RUNBOOK.md) · [authorization-model review](docs/授权模型检讨_20261211.md) · [v0.8.4 real-machine verification](docs/真机验证_v0.8.4_20261214.md) · [changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
 > `docs/` design and measurement notes are Chinese-only for now (they target implementors); the README and changelog are bilingual.
 

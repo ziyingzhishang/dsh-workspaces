@@ -240,7 +240,7 @@ tests/              19 个 node:test 文件，125 项
 docs/               DESIGN · P0-RESULTS · P1-CONTRACT · 两轮 UI 检讨 · 授权模型检讨
 ```
 
-文档：[设计接缝与决策](docs/DESIGN.md) · [P0 实测结论](docs/P0-RESULTS.md) · [Host↔Client 契约](docs/P1-CONTRACT.md) · [探针 Runbook](docs/P0-PROBE-RUNBOOK.md) · [授权模型检讨](docs/授权模型检讨_20261211.md) · [更新日志](CHANGELOG.zh-CN.md) · [English](README.md)
+文档：[设计接缝与决策](docs/DESIGN.md) · [P0 实测结论](docs/P0-RESULTS.md) · [Host↔Client 契约](docs/P1-CONTRACT.md) · [探针 Runbook](docs/P0-PROBE-RUNBOOK.md) · [授权模型检讨](docs/授权模型检讨_20261211.md) · [v0.8.4 真机验证](docs/真机验证_v0.8.4_20261214.md) · [更新日志](CHANGELOG.zh-CN.md) · [English](README.md)
 
 > `docs/` 下的设计与实测文档目前只有中文（面向实现者）；README 与更新日志为英文 + 简体中文双语。
 
